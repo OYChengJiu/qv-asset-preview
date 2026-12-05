@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#1b1b1c" />
+    <title>QV素材预览</title>
+    <link rel="icon" href="./qv_icon_v13.png" type="image/png" />
+  </head>
+  <body>
+    <main id="stage" data-surface="none" data-layout="model" aria-label="资产预览区">
+      <div id="model-loading" class="model-loading" hidden>
+        <span role="status" id="model-loading-label"></span>
+        <progress id="model-loading-progress" aria-label="加载进度"></progress>
+      </div>
+      <div id="panes">
+        <div id="model-pane">
+          <canvas id="viewport" tabindex="0" aria-label="三维模型，拖动旋转，滚轮缩放"></canvas>
+        </div>
+        <div id="uv-pane" hidden>
+          <canvas id="uv-canvas" tabindex="0" aria-label="平面 UV 网格与材质贴图"></canvas>
+          <span id="uv-status" role="status"></span>
+          <select id="uv-select" aria-label="UV 网格与材质"></select>
+        </div>
+      </div>
+      <section id="package-pane" aria-label="Unity 资源包内容" hidden></section>
+      <div id="picture" hidden><img id="preview-image" alt="材质或贴图预览" draggable="false" /></div>
+      <button id="fullscreen" class="round fullscreen" aria-label="全屏预览" title="全屏预览">
+        <i data-i="expand"></i>
+      </button>
+
+      <div id="scene-tools" hidden>
+        <nav id="channel-rail" aria-label="场景查看器">
+          <div id="layout-switch" class="layout-switch" role="group" aria-label="预览布局">
+            <button data-layout-mode="model" aria-label="三维模型" title="三维模型">
+              <i data-i="cube"></i>
+            </button>
+            <button data-layout-mode="split" aria-label="模型与 UV 分屏" title="模型与 UV 分屏">
+              <i data-i="split"></i>
+            </button>
+            <button data-layout-mode="uv" aria-label="平面 UV 与贴图" title="平面 UV 与贴图">
+              <i data-i="texture"></i>
+            </button>
+          </div>
+          <div id="channel-list"></div>
+        </nav>
+        <div id="scene-info-anchor">
+          <button id="info-toggle" class="round info-toggle" aria-label="详情" aria-controls="info-panel" aria-expanded="false">
+            <i data-i="info"></i>
+          </button>
+          <section id="info-panel" class="popover info-panel" aria-labelledby="details-heading" hidden>
+            <h2 id="details-heading">场景信息</h2>
+            <dl>
+              <dt>形状</dt><dd data-stat="geometries">—</dd>
+              <dt>材质</dt><dd data-stat="materials">—</dd>
+              <dt>纹理</dt><dd data-stat="textures">—</dd>
+            </dl>
+            <h3>维度</h3>
+            <dl>
+              <dt>高度</dt><dd data-stat="height">—</dd>
+              <dt>长度</dt><dd data-stat="length">—</dd>
+              <dt>宽度</dt><dd data-stat="width">—</dd>
+            </dl>
+            <div id="edge-controls" hidden>
+              <label for="edge-angle">锐边处理</label>
+              <select id="edge-angle">
+                <option value="source">按模型设置</option>
+                <option value="15">按角度补充 · 15°</option><option value="30">按角度补充 · 30°</option>
+                <option value="45">按角度补充 · 45°</option><option value="60">按角度补充 · 60°</option>
+              </select>
+              <small id="edge-angle-status" role="status"></small>
+            </div>
+          </section>
+        </div>
+      </div>
+      <button id="maps-toggle" type="button" aria-label="展开材质检查器" aria-expanded="false" aria-controls="maps-panel" title="材质检查器" hidden>
+        <i data-i="texture"></i>
+      </button>
+      <aside id="maps-panel" aria-labelledby="maps-title" hidden>
+        <div class="maps-heading">
+          <h2 id="maps-title">材质检查器</h2>
+          <button id="maps-close" aria-label="收起材质检查器" title="收起材质检查器"><i data-i="chevron"></i></button>
+        </div>
+        <label class="material-field" for="maps-material">
+          <i data-i="matcap" aria-hidden="true"></i><span>当前材质</span><select id="maps-material"></select>
+        </label>
+        <section aria-labelledby="surface-inputs-title">
+          <h3 id="surface-inputs-title" class="maps-section-title">表面输入</h3>
+          <div id="maps-slots"></div>
+        </section>
+        <div id="mask-channels" role="group" aria-label="ComeMask 显示通道" hidden></div>
+        <fieldset id="mask-routing" hidden>
+          <legend>ComeMask 通道分配</legend>
+          <label>预设<select id="mask-preset">
+            <option value="hdrp">Unity HDRP Mask Map</option>
+            <option value="metal">Unity 金属度 / 平滑度</option>
+            <option value="inspect">仅检查遮罩</option>
+            <option value="custom" disabled>自定义</option>
+          </select></label>
+          <label>金属感<select data-route="metallic" aria-label="金属感来源通道"></select></label>
+          <label>遮挡<select data-route="ao" aria-label="遮挡来源通道"></select></label>
+          <div class="mask-route-row"><select id="mask-surface-type" aria-label="粗糙度或平滑度">
+            <option value="smoothness">平滑度</option><option value="roughness">粗糙度</option>
+          </select><select data-route="roughness" aria-label="粗糙度或平滑度来源通道"></select></div>
+          <p>单独指定的通道贴图优先。</p>
+        </fieldset>
+        <p id="maps-feedback" role="status"></p>
+      </aside>
+      <dialog id="map-source" aria-labelledby="map-source-title">
+        <div class="maps-heading">
+          <h2 id="map-source-title">指定贴图</h2>
+          <button id="map-source-close" aria-label="关闭贴图选择"><i data-i="close"></i></button>
+        </div>
+        <section id="map-directory" aria-label="模型目录">
+          <div id="map-dir-bar">
+            <button id="map-dir-up" aria-label="返回上一级目录" title="返回上一级目录"><i data-i="chevron"></i></button>
+            <span id="map-dir-path" dir="auto"></span>
+          </div>
+          <div id="map-dir-list" aria-label="文件夹和贴图"></div>
+          <p id="map-dir-status" role="status"></p>
+          <button id="map-dir-grant" hidden>授权当前目录</button>
+          <button id="map-dir-more" hidden>显示更多</button>
+        </section>
+        <details id="map-companions" hidden>
+          <summary>已随模型载入的贴图</summary>
+          <div id="map-file-list"></div>
+        </details>
+        <div id="map-source-actions">
+          <button id="map-from-nas" hidden><i data-i="folder"></i>其他飞牛位置</button>
+          <button id="map-from-local"><i data-i="file"></i>从本机选择</button>
+        </div>
+        <p id="map-source-status" role="status"></p>
+        <input id="map-file" type="file" accept=".png,.jpg,.jpeg,.webp,.avif,.bmp,.gif" hidden />
+      </dialog>
+      <span id="scene-tip" role="tooltip" hidden></span>
+
+      <div id="bottom-dock" class="dock">
+        <button id="settings-toggle" aria-label="预览设置" aria-expanded="false" title="预览设置">
+          <i data-i="gear"></i>
+        </button>
+        <button
+          id="scene-toggle"
+          aria-label="打开场景查看器"
+          title="打开场景查看器"
+          aria-pressed="false"
+          disabled
+        >
+          <span class="switch-knob"><i data-i="inspect"></i></span>
+        </button>
+      </div>
+      <section id="settings" hidden aria-label="预览设置">
+        <div id="settings-list">
+          <button id="menu-fullscreen"><i data-i="expand"></i><span>切换至全屏模式</span></button>
+          <button id="focus-selected" aria-keyshortcuts="F"><i data-i="focus"></i>聚焦所选<kbd>F</kbd></button>
+          <button id="reset-camera" aria-keyshortcuts="Space"><i data-i="camera"></i>重置镜头视图<kbd>Space</kbd></button>
+          <button id="nav-mode" aria-expanded="false" aria-controls="nav-menu"><i data-i="mouse"></i>导航模式<i data-i="chevron"></i></button>
+          <hr />
+          <button id="hd-textures" role="switch" aria-checked="true"><i data-i="texture"></i>HD 纹理<span class="menu-switch" aria-hidden="true"></span></button>
+          <button id="show-skeleton" role="switch" aria-checked="false" hidden><i data-i="normal"></i>显示骨骼<span class="menu-switch" aria-hidden="true"></span></button>
+          <button id="open-help" aria-keyshortcuts="Control+H"><i data-i="help"></i>转至帮助中心<kbd>Ctrl+H</kbd></button>
+        </div>
+        <div id="nav-menu" role="radiogroup" aria-label="导航模式" hidden>
+          <button id="nav-back" aria-label="返回预览设置"><i data-i="chevron"></i>导航模式</button>
+          <button data-navigation="orbit" role="radio" aria-checked="true" aria-keyshortcuts="Control+Alt+O"><i data-i="orbit"></i>盘旋导航<kbd>Ctrl+Alt+O</kbd><span class="menu-switch" aria-hidden="true"></span></button>
+          <button data-navigation="firstPerson" role="radio" aria-checked="false" aria-keyshortcuts="Control+Alt+U"><i data-i="crosshair"></i>第一人称导航<kbd>Ctrl+Alt+U</kbd><span class="menu-switch" aria-hidden="true"></span></button>
+        </div>
+      </section>
+      <dialog id="help-center" aria-labelledby="help-title">
+        <div class="help-heading"><h2 id="help-title">帮助中心</h2><button id="help-close" class="round" aria-label="关闭帮助中心" autofocus><i data-i="close"></i></button></div>
+        <dl class="help-guide">
+          <dt>盘旋导航</dt><dd>左键拖动旋转，右键、中键或 Shift＋左键拖动平移，滚轮或 Ctrl＋左键拖动缩放。双击模型设定旋转中心，双击空白处重置视角。</dd>
+          <dt>第一人称导航</dt><dd>拖动环顾，按 W/A/S/D 或方向键移动，Shift 加速，滚轮调节移动速度。按 F 聚焦，空格重置视角。</dd>
+          <dt>聚焦与复位</dt><dd>点选模型上的形状，按 F 聚焦。按空格恢复初始构图。</dd>
+          <dt>Unity 资源包</dt><dd>打开 .unitypackage 可按目录浏览资源，或输入名称、扩展名和路径搜索整个包。</dd>
+          <dt>场景查看器</dt><dd>底部开关可打开通道栏。悬停通道可在左半边对比，点击可应用到整个视图。点击 ⓘ 查看场景信息。</dd>
+        </dl>
+        <details id="preview-tools"><summary>预览工具</summary>
+        <div id="model-settings" hidden>
+          <div class="setting-line">
+            <span>灯光</span>
+            <div class="segmented" role="group" aria-label="灯光">
+              <button data-env="studio" aria-pressed="true">影棚</button
+              ><button data-env="warm">暖光</button><button data-env="cool">冷光</button>
+            </div>
+          </div>
+          <label class="slider-label" for="exposure">曝光<output id="ev">1.00</output></label
+          ><input type="range" min="0.3" max="2.5" step="0.05" value="1" id="exposure" />
+          <label class="slider-label" for="rotation">光照方向<output id="deg">0°</output></label
+          ><input type="range" min="-180" max="180" step="1" value="0" id="rotation" />
+          <div class="settings-buttons">
+            <button id="turn" aria-pressed="false">自动旋转</button
+            ><button id="animation" hidden>播放动画</button>
+          </div>
+        </div>
+        <div id="image-settings" class="settings-buttons" hidden>
+          <button id="zoom-out" aria-label="缩小"><i data-i="minus"></i></button
+          ><output id="zoom-label">100%</output
+          ><button id="zoom-in" aria-label="放大"><i data-i="plus"></i></button
+          ><button id="actual-size">1:1</button><button id="image-fit">适应窗口</button>
+        </div>
+        <div id="shape-section" class="setting-line" hidden>
+          <span>载体</span>
+          <div class="segmented">
+            <button data-shape="sphere">球体</button><button data-shape="cube">立方体</button
+            ><button data-shape="plane">平面</button>
+          </div>
+        </div>
+        <div id="layers-section" hidden>
+          <label for="material-channel">材质通道</label
+          ><select id="material-channel"></select>
+        </div>
+        <div id="asset-choice" hidden>
+          <label for="asset-select">当前预览</label
+          ><select id="asset-select"></select>
+        </div>
+        <div class="settings-buttons open-actions">
+          <button id="open"><i data-i="file"></i>打开文件</button
+          ><button id="open-folder"><i data-i="folder"></i>打开文件夹</button>
+        </div>
+        <button id="grant-textures" hidden>选择并授权贴图目录</button>
+        </details>
+        <p id="notes" hidden></p>
+        <footer>QV素材预览 · 0.1.55（v21）</footer>
+      </dialog>
+
+      <div id="stage-message" class="message" hidden>
+        <strong id="feedback" role="status"></strong>
+        <p id="failure-detail" hidden></p>
+        <div class="recovery-buttons" id="package-actions" hidden>
+          <button id="cancel-package" type="button">取消读取</button>
+          <button id="retry-package" type="button" hidden>重新读取</button>
+        </div>
+        <div id="nas-actions" hidden>
+          <p id="nas-detail"></p>
+          <div class="recovery-buttons">
+            <button id="grant-file">授权此文件</button><button id="grant-dir">选择并授权素材目录</button>
+            <button id="grant-route" hidden>使用系统授权页</button><button id="retry-nas">重新读取</button>
+            <button id="recover-local">从本机选择同一文件</button>
+          </div>
+        </div>
+      </div>
+      <span id="status" class="sr-only" role="status" aria-live="polite">正在读取</span>
+      <input id="files" type="file" multiple hidden /><input
+        id="folder"
+        type="file"
+        webkitdirectory
+        multiple
+        hidden
+      /><input id="same-file" type="file" hidden />
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

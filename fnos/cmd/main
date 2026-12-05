@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+: "${TRIM_APPDEST:?}" "${TRIM_PKGVAR:?}"
+pidfile="$TRIM_PKGVAR/server.pid"
+entry="$TRIM_APPDEST/server_v02.py"
+sock="$TRIM_APPDEST/app.sock"
+
+running() {
+    [ -r "$pidfile" ] || return 1
+    read -r pid < "$pidfile" || return 1
+    case "$pid" in ''|*[!0-9]*) return 1;; esac
+    [ -r "/proc/$pid/cmdline" ] &&
+        tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq -- "$entry"
+}
+
+case "$1" in
+    start)
+        running && exit 0
+        rm -f -- "$sock"
+        /var/apps/python312/target/bin/python3 "$entry" </dev/null >>"$TRIM_PKGVAR/server.log" 2>&1 &
+        echo "$!" > "$pidfile"
+        count=0
+        while [ "$count" -lt 50 ]; do
+            [ -S "$sock" ] && running && exit 0
+            kill -0 "$!" 2>/dev/null || break
+            sleep 0.1
+            count=$((count + 1))
+        done
+        if running; then kill -TERM "$pid"; fi
+        exit 1
+        ;;
+    status)
+        running && [ -S "$sock" ] && exit 0
+        exit 3
+        ;;
+    stop)
+        if running; then
+            kill -TERM "$pid"
+            count=0
+            while running && [ "$count" -lt 50 ]; do
+                sleep 0.1
+                count=$((count + 1))
+            done
+            running && exit 1
+        fi
+        rm -f -- "$pidfile" "$sock"
+        ;;
+    *) exit 1 ;;
+esac

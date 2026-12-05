@@ -1,0 +1,14 @@
+appname=prismstudio
+version=0.1.55
+display_name=QV素材预览
+desc=模型、材质、贴图与 Unity 资源包目录预览。通过飞牛文件管理打开。
+platform=all
+source=thirdparty
+maintainer=Prism
+desktop_uidir=ui
+install_dep_apps=python312
+os_min_version=1.2.0401
+ctl_stop=true
+checkport=false
+disable_authorization_path=false
+micro_app=true
