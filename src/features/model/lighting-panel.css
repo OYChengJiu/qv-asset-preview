@@ -1,0 +1,24 @@
+#lighting-panel summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+#lighting-panel summary::marker { color: #a5afbd; }
+#lighting-panel summary:focus-visible { outline: 2px solid #a7ccff; outline-offset: -2px; }
+#lighting-panel fieldset { min-width: 0; margin: 0; padding: 5px 0 10px; border: 0; }
+#lighting-panel .map-strength { padding: 6px 12px; font-size: 12px; color: #c8cbd2; }
+#lighting-panel .lighting-caption { display: flex; align-items: center; justify-content: space-between; }
+#lighting-panel input[type="color"] {
+  width: 28px; height: 22px; padding: 2px; border-radius: 4px; border: 1px solid var(--inspector-border);
+  background: var(--inspector-field); cursor: pointer;
+}
+#lighting-panel input::-webkit-color-swatch-wrapper { padding: 0; }
+#lighting-panel input::-webkit-color-swatch { border: 0; border-radius: 2px; }
+#lighting-panel input::-moz-color-swatch { border: 0; border-radius: 2px; }
+#lighting-panel .lighting-number { position: relative; }
+#lighting-panel .lighting-number:has(span) input { padding-right: 13px; }
+#lighting-panel .lighting-number span {
+  position: absolute; top: 50%; right: 5px; transform: translateY(-50%); pointer-events: none;
+}
+@media (max-width: 340px) {
+  #lighting-panel { --property-label: 76px; }
+}

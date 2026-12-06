@@ -509,12 +509,16 @@ function smoothFbx(positions, indices, polygons, faceFlags, edgeFlags, edgeRefs,
 
 // Leave animation, skins, material bindings, UVs, authored corner normals and
 // the original file intact. Only normalize shading layouts Assimp cannot import.
-export async function fbxNormals(bytes, warnings) {
+export async function fbxNormals(bytes, warnings, onShapes) {
   const tree =
     textDecoder.decode(bytes.subarray(0, 18)) === 'Kaydara FBX Binary'
       ? binaryFbx(bytes)
       : asciiFbx(bytes);
   const objects = child(tree.root, 'Objects');
+  // 复用这次解析的节点表，普通模型不保留整棵 FBX 树。
+  if (onShapes && objects?.children.some(n => n.name === 'Geometry' && tree.fields(n)[2] === 'Shape')) {
+    onShapes(tree);
+  }
   if (objects)
     for (const g of objects.children) {
       if (g.name !== 'Geometry') continue;

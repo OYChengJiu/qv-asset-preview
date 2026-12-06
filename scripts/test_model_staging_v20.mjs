@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadFnOSModelTextures, loadFnOSSelection } from '../src/fnos.js';
+import { loadFnOSModelTextures, loadFnOSSelection } from '../src/platform/fnos/fnos.js';
 
 test('geometry phase skips glTF images and FBX companion scans', async t => {
   globalThis.location = new URL('http://localhost/app/prismstudio/preview_v20.html');

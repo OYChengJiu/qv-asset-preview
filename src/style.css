@@ -335,7 +335,6 @@ svg {
 }
 .panel-heading,
 .setting-line,
-.slider-label,
 .settings-buttons,
 .segmented,
 .recovery-buttons {
@@ -365,8 +364,7 @@ svg {
   bottom: 53px;
   width: min(285px, calc(100% - 24px));
 }
-.setting-line,
-.slider-label {
+.setting-line {
   font-size: 12px;
   justify-content: space-between;
   gap: 8px;
@@ -388,10 +386,6 @@ svg {
   background: #efeff1;
   color: #171718;
 }
-.slider-label {
-  margin-top: 10px;
-}
-.slider-label output,
 #zoom-label {
   font:
     11px Consolas,

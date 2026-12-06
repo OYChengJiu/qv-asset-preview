@@ -1,3 +1,5 @@
+import { appendGlbData } from './glb-data_v28.mjs';
+
 // Assimp's glTF exporter shares one skin, even when FBX meshes have different bind spaces.
 export function restoreSkinBindings(glb, source, warnings) {
   const input = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
@@ -69,24 +71,5 @@ export function restoreSkinBindings(glb, source, warnings) {
     length += bytes.length;
   }
   if (!extras.length) return glb;
-  doc.buffers[0].byteLength = length;
-  const json = new TextEncoder().encode(JSON.stringify(doc));
-  const padded = Math.ceil(json.length / 4) * 4;
-  const output = new Uint8Array(28 + padded + length);
-  const header = new DataView(output.buffer);
-  header.setUint32(0, 0x46546c67, true);
-  header.setUint32(4, 2, true);
-  header.setUint32(8, output.length, true);
-  header.setUint32(12, padded, true);
-  header.setUint32(16, 0x4e4f534a, true);
-  output.fill(0x20, 20, 20 + padded);
-  output.set(json, 20);
-  header.setUint32(20 + padded, length, true);
-  header.setUint32(24 + padded, 0x004e4942, true);
-  let offset = 28 + padded;
-  for (const block of [binary, ...extras]) {
-    output.set(block, offset);
-    offset += block.length;
-  }
-  return output;
+  return appendGlbData(doc, binary, extras);
 }

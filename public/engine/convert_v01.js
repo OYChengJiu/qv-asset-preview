@@ -12,8 +12,11 @@ self.onmessage = async ({ data }) => {
     const locate = name => companions.get(name.replaceAll("\\", "/").split("/").pop().toLowerCase());
     let source = new Uint8Array(await data.primary.arrayBuffer());
     const { fbxNormals, objNormals } = await import("./import-normals_v08.mjs");
+    let shapeTree;
     try {
-      source = /\.fbx$/i.test(data.primary.name) ? await fbxNormals(source, warnings) : objNormals(source);
+      source = /\.fbx$/i.test(data.primary.name)
+        ? await fbxNormals(source, warnings, tree => { shapeTree = tree; })
+        : objNormals(source);
     } catch {
       warnings.add("未能完整解析此模型的法线或平滑组，已使用转换器的原始几何。");
     }
@@ -38,6 +41,14 @@ self.onmessage = async ({ data }) => {
           out = restoreSkinBindings(out, original, warnings);
         } catch {
           warnings.add("无法恢复 FBX 的逐网格骨骼绑定，已使用转换器的绑定。");
+        }
+      }
+      if (shapeTree) {
+        try {
+          const { restoreFbxShapes } = await import("./fbx-shapes_v28.mjs");
+          out = await restoreFbxShapes(out, shapeTree, warnings);
+        } catch {
+          warnings.add("未能恢复 FBX 形态键，已使用转换器原始数据。");
         }
       }
     }

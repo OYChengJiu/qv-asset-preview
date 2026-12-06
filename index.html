@@ -76,35 +76,83 @@
       <button id="maps-toggle" type="button" aria-label="展开材质检查器" aria-expanded="false" aria-controls="maps-panel" title="材质检查器" hidden>
         <i data-i="texture"></i>
       </button>
-      <aside id="maps-panel" aria-labelledby="maps-title" hidden>
+      <aside id="maps-panel" aria-label="场景检查器" hidden>
         <div class="maps-heading">
-          <h2 id="maps-title">材质检查器</h2>
-          <button id="maps-close" aria-label="收起材质检查器" title="收起材质检查器"><i data-i="chevron"></i></button>
+          <div class="maps-tabs" role="tablist" aria-label="检查器选项">
+            <button id="maps-title" type="button" role="tab" aria-controls="maps-material-panel" aria-selected="true">材质检查器</button>
+            <button id="morph-tab" type="button" role="tab" aria-controls="morph-panel" aria-selected="false" tabindex="-1">形态键</button>
+            <button id="lighting-tab" type="button" role="tab" aria-controls="lighting-panel" aria-selected="false" tabindex="-1">渲染</button>
+          </div>
+          <button id="maps-close" type="button" aria-label="收起检查器" title="收起检查器"><i data-i="chevron"></i></button>
         </div>
-        <label class="material-field" for="maps-material">
-          <i data-i="matcap" aria-hidden="true"></i><span>当前材质</span><select id="maps-material"></select>
-        </label>
-        <section aria-labelledby="surface-inputs-title">
-          <h3 id="surface-inputs-title" class="maps-section-title">表面输入</h3>
-          <div id="maps-slots"></div>
-        </section>
-        <div id="mask-channels" role="group" aria-label="ComeMask 显示通道" hidden></div>
-        <fieldset id="mask-routing" hidden>
-          <legend>ComeMask 通道分配</legend>
-          <label>预设<select id="mask-preset">
-            <option value="hdrp">Unity HDRP Mask Map</option>
-            <option value="metal">Unity 金属度 / 平滑度</option>
-            <option value="inspect">仅检查遮罩</option>
-            <option value="custom" disabled>自定义</option>
-          </select></label>
-          <label>金属感<select data-route="metallic" aria-label="金属感来源通道"></select></label>
-          <label>遮挡<select data-route="ao" aria-label="遮挡来源通道"></select></label>
-          <div class="mask-route-row"><select id="mask-surface-type" aria-label="粗糙度或平滑度">
-            <option value="smoothness">平滑度</option><option value="roughness">粗糙度</option>
-          </select><select data-route="roughness" aria-label="粗糙度或平滑度来源通道"></select></div>
-          <p>单独指定的通道贴图优先。</p>
-        </fieldset>
-        <p id="maps-feedback" role="status"></p>
+        <div id="maps-material-panel" role="tabpanel" aria-labelledby="maps-title">
+          <p id="maps-material-state" class="inspector-empty" role="status">正在准备材质…</p>
+          <div id="maps-material-content" hidden>
+            <label class="material-field" for="maps-material">
+              <i data-i="matcap" aria-hidden="true"></i><span>当前材质</span><select id="maps-material"></select>
+            </label>
+            <section aria-labelledby="surface-inputs-title">
+              <h3 id="surface-inputs-title" class="maps-section-title">表面输入</h3>
+              <div id="maps-slots"></div>
+            </section>
+            <div id="mask-channels" role="group" aria-label="ComeMask 显示通道" hidden></div>
+            <fieldset id="mask-routing" hidden>
+              <legend>ComeMask 通道分配</legend>
+              <label>预设<select id="mask-preset">
+                <option value="hdrp">Unity HDRP Mask Map</option>
+                <option value="metal">Unity 金属度 / 平滑度</option>
+                <option value="inspect">仅检查遮罩</option>
+                <option value="custom" disabled>自定义</option>
+              </select></label>
+              <label>金属感<select data-route="metallic" aria-label="金属感来源通道"></select></label>
+              <label>遮挡<select data-route="ao" aria-label="遮挡来源通道"></select></label>
+              <div class="mask-route-row"><select id="mask-surface-type" aria-label="粗糙度或平滑度">
+                <option value="smoothness">平滑度</option><option value="roughness">粗糙度</option>
+              </select><select data-route="roughness" aria-label="粗糙度或平滑度来源通道"></select></div>
+              <p>单独指定的通道贴图优先。</p>
+            </fieldset>
+            <section id="maps-surface-options" aria-labelledby="surface-options-title">
+              <h3 id="surface-options-title" class="maps-section-title">表面选项</h3>
+              <label class="maps-surface-field" for="maps-surface-type">
+                <span>Surface Type</span>
+                <select id="maps-surface-type" disabled>
+                  <option value="opaque">Opaque</option>
+                  <option value="transparent">Transparent</option>
+                </select>
+              </label>
+              <label class="maps-surface-field" id="maps-blend-field" for="maps-blending-mode" hidden>
+                <span>Blending Mode</span>
+                <select id="maps-blending-mode" disabled>
+                  <option value="alpha">Alpha</option>
+                  <option value="premultiply">Premultiply</option>
+                  <option value="additive">Additive</option>
+                  <option value="multiply">Multiply</option>
+                </select>
+              </label>
+              <label class="maps-surface-field" for="maps-render-face">
+                <span>Render Face</span>
+                <select id="maps-render-face" disabled>
+                  <option value="front">Front</option>
+                  <option value="back">Back</option>
+                  <option value="both">Both</option>
+                </select>
+              </label>
+              <label class="maps-surface-field" for="maps-alpha-clipping">
+                <span>Alpha Clipping</span>
+                <input id="maps-alpha-clipping" type="checkbox" disabled>
+              </label>
+              <div class="maps-surface-field maps-threshold" id="maps-threshold-field" hidden>
+                <label for="maps-alpha-cutoff">Threshold</label>
+                <input id="maps-alpha-cutoff-range" type="range" min="0" max="1" step="0.01" aria-label="Alpha Clip Threshold" disabled>
+                <input id="maps-alpha-cutoff" type="number" min="0" max="1" step="any" inputmode="decimal" aria-describedby="maps-alpha-hint" disabled>
+              </div>
+              <p id="maps-alpha-hint" class="maps-alpha-hint" aria-live="polite" hidden></p>
+            </section>
+            <p id="maps-feedback" role="status"></p>
+          </div>
+        </div>
+        <div id="morph-panel" role="tabpanel" aria-labelledby="morph-tab" hidden></div>
+        <div id="lighting-panel" role="tabpanel" aria-labelledby="lighting-tab" hidden></div>
       </aside>
       <dialog id="map-source" aria-labelledby="map-source-title">
         <div class="maps-heading">
@@ -155,6 +203,7 @@
           <button id="reset-camera" aria-keyshortcuts="Space"><i data-i="camera"></i>重置镜头视图<kbd>Space</kbd></button>
           <button id="nav-mode" aria-expanded="false" aria-controls="nav-menu"><i data-i="mouse"></i>导航模式<i data-i="chevron"></i></button>
           <hr />
+          <button id="auto-rotate" role="switch" aria-checked="false" disabled><i data-i="orbit"></i>自动旋转<span class="menu-switch" aria-hidden="true"></span></button>
           <button id="hd-textures" role="switch" aria-checked="true"><i data-i="texture"></i>HD 纹理<span class="menu-switch" aria-hidden="true"></span></button>
           <button id="show-skeleton" role="switch" aria-checked="false" hidden><i data-i="normal"></i>显示骨骼<span class="menu-switch" aria-hidden="true"></span></button>
           <button id="open-help" aria-keyshortcuts="Control+H"><i data-i="help"></i>转至帮助中心<kbd>Ctrl+H</kbd></button>
@@ -177,17 +226,14 @@
         <details id="preview-tools"><summary>预览工具</summary>
         <div id="model-settings" hidden>
           <div class="setting-line">
-            <span>灯光</span>
-            <div class="segmented" role="group" aria-label="灯光">
+            <span>灯光预设</span>
+            <div class="segmented" role="group" aria-label="灯光预设">
               <button data-env="studio" aria-pressed="true">影棚</button
               ><button data-env="warm">暖光</button><button data-env="cool">冷光</button>
             </div>
           </div>
-          <label class="slider-label" for="exposure">曝光<output id="ev">1.00</output></label
-          ><input type="range" min="0.3" max="2.5" step="0.05" value="1" id="exposure" />
-          <label class="slider-label" for="rotation">光照方向<output id="deg">0°</output></label
-          ><input type="range" min="-180" max="180" step="1" value="0" id="rotation" />
           <div class="settings-buttons">
+            <button id="open-lighting" type="button">渲染设置</button>
             <button id="turn" aria-pressed="false">自动旋转</button
             ><button id="animation" hidden>播放动画</button>
           </div>
@@ -220,7 +266,7 @@
         <button id="grant-textures" hidden>选择并授权贴图目录</button>
         </details>
         <p id="notes" hidden></p>
-        <footer>QV素材预览 · 0.1.55（v21）</footer>
+        <footer>QV素材预览 · 0.1.66（v32）</footer>
       </dialog>
 
       <div id="stage-message" class="message" hidden>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadFnOSSelection } from '../src/fnos.js';
+import { loadFnOSSelection } from '../src/platform/fnos/fnos.js';
 
 test('stalled fnOS reads finish without cutting off a progressing download', async (t) => {
   globalThis.location = new URL('http://localhost/app/prismstudio/preview_v18.html');

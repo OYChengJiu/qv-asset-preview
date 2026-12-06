@@ -88,6 +88,34 @@ export function binaryFbx(bytes) {
   });
   return {
     root,
+    // FBX 对象和连接都用 64 位 ID。按字符串保留，避免转成 Number 后两个 ID 撞在一起。
+    fields(node) {
+      if (!node) return [];
+      const bytes = node.properties;
+      const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const values = [];
+      let pos = 0;
+      while (pos < bytes.length && values.length < node.count) {
+        const type = String.fromCharCode(bytes[pos++]);
+        if (type === 'S') {
+          const length = data.getUint32(pos, true);
+          pos += 4;
+          if (length > bytes.length - pos) throw new Error('FBX 字段长度无效');
+          values.push(textDecoder.decode(bytes.subarray(pos, pos + length)).split('\0')[0]);
+          pos += length;
+        } else if (type === 'L') {
+          values.push(String(data.getBigInt64(pos, true)));
+          pos += 8;
+        } else if (type === 'I' || type === 'F') {
+          values.push(type === 'I' ? String(data.getInt32(pos, true)) : data.getFloat32(pos, true));
+          pos += 4;
+        } else if (type === 'D') {
+          values.push(data.getFloat64(pos, true));
+          pos += 8;
+        } else break;
+      }
+      return values;
+    },
     arrayLength(node) {
       const p = node?.properties;
       if (!p || p.length < 13 || !'dfilbc'.includes(String.fromCharCode(p[0]))) return null;
@@ -279,6 +307,13 @@ export function asciiFbx(bytes) {
       : '';
   return {
     root,
+    fields(node) {
+      const values = [];
+      for (const part of valueText(node).matchAll(/"((?:\\.|[^"\\])*)"|([^,\s]+)/g)) {
+        values.push(part[1]?.replace(/\\(["\\])/g, '$1') ?? part[2]);
+      }
+      return values;
+    },
     arrayLength(node) {
       const count = /^\*\s*(\d+)/.exec(valueText(node));
       return count ? Number(count[1]) : null;

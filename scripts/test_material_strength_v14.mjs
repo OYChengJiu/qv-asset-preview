@@ -4,7 +4,35 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
-import { createMaterialEditor } from '../src/material-editor.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import { createMaterialEditor } from '../src/features/material/material-editor.js';
+
+test('base color uses sRGB for the swatch and preserves independent material tints', async () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const editor = createMaterialEditor(() => {});
+  const first = new PBRMaterial('first', scene);
+  const second = new PBRMaterial('second', scene);
+  const color = first.albedoColor = new Color3(.2, .3, .5);
+  editor.register(first, false);
+  editor.register(second, false);
+  try {
+    const initial = editor.baseColor(first.uniqueId);
+    const other = editor.baseColor(second.uniqueId);
+    editor.setBaseColor(first.uniqueId, '#804020');
+    assert.equal(editor.baseColor(first.uniqueId).toLowerCase(), '#804020');
+    assert.equal(editor.baseColor(second.uniqueId), other);
+    assert.ok(Math.abs(first.albedoColor.r - .21586) < 1e-5);
+    await editor.setRouting(first.uniqueId, { metallic: '', roughness: '', ao: '', smoothness: false });
+    assert.equal(editor.baseColor(first.uniqueId).toLowerCase(), '#804020');
+    assert.notEqual(editor.baseColor(first.uniqueId), initial);
+    editor.clear();
+    assert.equal(first.albedoColor, color);
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});
 
 test('strength edits preserve shared normal textures and original material values', () => {
   const engine = new NullEngine();

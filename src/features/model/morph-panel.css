@@ -1,0 +1,37 @@
+.morph-group {
+  padding: 3px 12px 9px;
+}
+.morph-group + .morph-group {
+  border-top: 1px solid #40454f;
+}
+.morph-group-name {
+  padding: 8px 2px;
+  cursor: pointer;
+  color: #ebedf3;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.morph-group-name::marker { color: #a5afbd; }
+.morph-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0 3px 12px;
+  color: #cdd1db;
+  font-size: 12px;
+}
+.morph-target-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.morph-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--inspector-border);
+  border-radius: 4px;
+  background: var(--inspector-field);
+}
+.morph-field input { width: 100%; min-width: 0; margin: 0; accent-color: #8bb4e0; cursor: pointer; }
+.morph-value { width: 4ch; flex: none; text-align: right; font-variant-numeric: tabular-nums; }

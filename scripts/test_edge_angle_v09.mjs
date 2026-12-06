@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { supplementNormals } from '../src/angle-normals.js';
+import { supplementNormals } from '../src/features/model/angle-normals.js';
 
 // The +Z and +Y faces share the same control points and a continuous exported normal.
 const xyz = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);

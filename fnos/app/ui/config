@@ -7,7 +7,7 @@
       "protocol": "",
       "gatewayPrefix": "/app/prismstudio",
       "gatewaySocket": "app.sock",
-      "url": "/app/prismstudio/preview_v21.html",
+      "url": "/app/prismstudio/preview_v32.html",
       "allUsers": true,
       "noDisplay": true,
       "fileTypes": ["fbx","obj","glb","gltf","sbsar","spsm","png","jpg","jpeg","webp","bmp","avif","gif"]

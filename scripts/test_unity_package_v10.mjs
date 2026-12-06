@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Worker as NodeWorker } from 'node:worker_threads'
 import { gzipSync } from 'node:zlib'
-import { inspectUnityPackage } from '../src/unity-package.js'
-import { scanUnityPackage } from '../src/unity-package-reader.js'
+import { inspectUnityPackage } from '../src/features/unity-package/unity-package.js'
+import { scanUnityPackage } from '../src/features/unity-package/unity-package-reader.js'
 
 const id = n => n.toString(16).padStart(32, '0')
 const text = value => Buffer.from(value, 'utf8')
