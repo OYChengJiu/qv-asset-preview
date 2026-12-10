@@ -1,4 +1,5 @@
 import './style.css';
+import { version } from '../package.json';
 import { icon } from './shared/icons.js';
 import { createViewSettings } from './app/view-settings.js';
 import { catalogFiles } from './app/asset-catalog.js';
@@ -7,11 +8,13 @@ import { createSceneControls } from './features/model/scene-controls.js';
 import { createMaterialPanel } from './features/material/material-panel.js';
 import { prepareMaterial } from './features/material/material-preview.js';
 import { createImagePreview } from './features/image/image-preview.js';
+import { createAudioPreview } from './features/audio/audio-preview.js';
 import { createPackagePreview } from './features/unity-package/package-preview.js';
 import { createFnOSLaunch } from './platform/fnos/launch.js';
 import { fnOSWarning } from './platform/fnos/fnos.js';
 
 const $ = (id) => document.getElementById(id);
+$('app-version').textContent = `QV素材预览 · ${version}`;
 const all = (selector) => [...document.querySelectorAll(selector)];
 all('[data-i]').forEach((el) => el.replaceWith(icon(el.dataset.i)));
 const controls = createSceneControls();
@@ -32,18 +35,21 @@ const stem = (name) => name.replace(/\.[^.]+$/, '');
 let assets = [],
   selected,
   shape = 'sphere',
-  channel = '',
-  playing = false;
+  channel = '';
 let epoch = 0, queue = Promise.resolve();
 const { getViewer, load: loadViewer } = createModelPreview($('viewport'));
 const image = createImagePreview();
+const audio = createAudioPreview($('preview-audio'), $('audio-name'), $('audio-detail'));
 
+// 同步切换按钮的按下状态。
 function pressed(selector, value, field) {
   for (const b of all(selector)) b.setAttribute('aria-pressed', String(b.dataset[field] === value));
 }
+// 为当前预览生成标题。
 function titleText(asset) {
   return asset.title || stem(asset.filename);
 }
+// 按当前状态重新绘制界面。
 function redraw() {
   const picker = $('asset-select');
   picker.replaceChildren(
@@ -52,16 +58,19 @@ function redraw() {
   $('asset-choice').hidden = assets.length <= 1;
 }
 $('asset-select').onchange = () => select(assets[Number($('asset-select').value)]);
+// 更新舞台上的提示内容。
 function note(msg = '') {
   $('notes').hidden = !msg;
   $('notes').textContent = msg;
 }
+// 显示预览操作的反馈信息。
 function feedback(msg = '', detail = '') {
   $('feedback').textContent = msg;
   $('stage-message').hidden = !msg;
   $('failure-detail').textContent = detail;
   $('failure-detail').hidden = !detail;
 }
+// 总数还没拿到时，让进度条先动起来。
 function modelProgress(label = '', completed, total) {
   const box = $('model-loading'), bar = $('model-loading-progress');
   box.hidden = !label;
@@ -70,13 +79,15 @@ function modelProgress(label = '', completed, total) {
   if (total) { bar.max = total; bar.value = completed; }
   else bar.removeAttribute('value');
 }
+// 切换当前预览所占用的舞台。
 function surface(mode) {
   $('stage').dataset.surface = mode;
   settings.setSurface(mode);
   $('panes').hidden = mode !== '3d';
   $('picture').hidden = mode !== 'image';
+  $('audio-pane').hidden = mode !== 'audio';
   $('package-pane').hidden = mode !== 'package';
-  $('scene-toggle').hidden = mode === 'package';
+  $('scene-toggle').hidden = mode === 'package' || mode === 'audio';
   $('image-settings').hidden = mode !== 'image';
   $('model-settings').hidden = mode !== '3d';
   if (mode !== '3d') {
@@ -85,9 +96,26 @@ function surface(mode) {
     getViewer()?.setAnimation(false);
   }
 }
-function updateToolbar() {
+// 同步帮助中心与检查器中的动画播放按钮。
+function updateAnimationControls() {
+  const viewer = getViewer();
+  const state = viewer?.getAnimationState();
+  $('animation').hidden = !viewer?.listAnimations().length;
+  const playing = state?.playing;
   $('animation').textContent = playing ? '暂停动画' : '播放动画';
+  if (state) materialPanel.refreshAnimation(state);
 }
+// 点击当前动画时暂停或继续，点击其他动画时直接切换播放。
+function toggleAnimation(index) {
+  if ($('animation').hidden) return;
+  const viewer = getViewer();
+  if (!viewer) return;
+  const current = viewer.getAnimationState();
+  const next = index ?? current.index;
+  viewer.setAnimation(current.index !== next || !current.playing, next);
+  updateAnimationControls();
+}
+// 更新通道相关按钮的状态。
 function channelButtons(maps, preview) {
   const items = Object.entries(maps).filter(([, f]) => f instanceof Blob);
   $('layers-section').hidden = !items.length;
@@ -104,6 +132,7 @@ $('material-channel').onchange = () => {
   channel = $('material-channel').value;
   renderSelected();
 };
+// 展示当前预览结果。
 async function display(a, token) {
   if (token !== epoch) return;
   if (a.kind === 'package') return packages.show(a, () => token === epoch);
@@ -115,7 +144,11 @@ async function display(a, token) {
   const hasMaps = Object.keys(maps).length > 0;
   $('shape-section').hidden = !hasMaps || Boolean(channel);
   pressed('[data-shape]', shape, 'shape');
-  if (
+  if (a.kind === 'audio') {
+    await audio.open(a.file);
+    if (token !== epoch) return;
+    surface('audio');
+  } else if (
     a.kind === 'texture' ||
     (channel && maps[channel]) ||
     (preview && (!hasMaps || channel === 'preview'))
@@ -137,9 +170,9 @@ async function display(a, token) {
     }
     controls.asset(v);
     settings.applyTo(v);
-    v.setAnimation(playing);
-    $('animation').hidden = !result.animations;
-    materialPanel.attachModel(v);
+    materialPanel.attachModel(v, a);
+    updateAnimationControls();
+    // 在白模显示后继续绑定模型贴图。
     async function finishModel() {
       await materialPanel.attach(v, a);
       if (token !== epoch) return;
@@ -155,9 +188,9 @@ async function display(a, token) {
       note([details, ...modelWarnings].filter(Boolean).join('\n'));
     }
     if (result.finishMaterials) {
-      // 先让白模出图，贴图放后台跑，用户不用干等。
       modelProgress('正在准备贴图…');
       void (async () => {
+        // 连等两帧，让浏览器先画出白模，再开始绑贴图。
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         await result.finishMaterials(
           (...progress) => { if (token === epoch) modelProgress(...progress); },
@@ -182,12 +215,14 @@ async function display(a, token) {
   feedback();
   $('status').textContent = '预览就绪';
 }
+// 加载并显示当前选中的素材。
 function renderSelected() {
   const token = ++epoch,
     a = selected;
   // 切得再快，也只认最新那次打开。旧的图片、贴图和包目录都别回头改界面。
   packages.clear();
   image.clear();
+  audio.clear();
   modelProgress();
   getViewer()?.cancel();
   $('animation').hidden = true;
@@ -211,6 +246,7 @@ function renderSelected() {
     });
   return queue;
 }
+// 更新选中项并启动对应预览。
 function select(a) {
   fnos.cancel();
   $('nas-actions').hidden = true;
@@ -218,12 +254,11 @@ function select(a) {
   $('stage').removeAttribute('data-waiting-file');
   selected = a;
   channel = '';
-  playing = false;
   document.title = titleText(a) + ' · QV素材预览';
   redraw();
-  updateToolbar();
   return renderSelected();
 }
+// 导入文件并建立新的素材目录。
 function importFiles(collection, preferred = null) {
   if (!collection.length) return;
   const incoming = catalogFiles(collection, preferred);
@@ -260,12 +295,8 @@ all('[data-shape]').forEach(
       renderSelected();
     }),
 );
-$('animation').onclick = () => {
-  playing = !playing;
-  getViewer()?.setAnimation(playing);
-  updateToolbar();
-};
-const materialPanel = createMaterialPanel(controls, () => pressed('[data-env]', '', 'env'));
+$('animation').onclick = () => toggleAnimation();
+const materialPanel = createMaterialPanel(controls, () => pressed('[data-env]', '', 'env'), toggleAnimation, updateAnimationControls);
 $('open-lighting').onclick = () => {
   const help = $('help-center');
   help.addEventListener('close', materialPanel.openLighting, { once: true });
@@ -273,6 +304,7 @@ $('open-lighting').onclick = () => {
 };
 const settings = createViewSettings({
   getViewer, controls, resetImage: image.reset,
+  // 反馈全屏操作失败。
   onFullscreenError() {
     $('status').textContent = '当前窗口不支持全屏';
     if ($('stage').dataset.surface === 'none') return;
@@ -284,6 +316,7 @@ const settings = createViewSettings({
 
 const fnos = createFnOSLaunch({
   surface, feedback, note, modelProgress, importFiles,
+  // 通过指定输入打开 Unity 资源包。
   openPackage(asset) {
     assets = [asset];
     return select(asset);
@@ -291,6 +324,7 @@ const fnos = createFnOSLaunch({
 });
 const packages = createPackagePreview({
   surface, feedback, onNasFailure: fnos.showReadFailure,
+  // 重新打开当前选中的素材。
   onRetry() { if (selected?.kind === 'package') renderSelected(); },
 });
 

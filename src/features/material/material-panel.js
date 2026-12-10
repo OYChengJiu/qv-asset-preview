@@ -5,6 +5,7 @@ import { createTextureSource } from './texture-source.js';
 import { channelSurface, describe, readTexture } from '../../shared/texture-inspection.js';
 import { createSurfaceControls } from './surface-controls.js';
 import { createMorphPanel } from '../model/morph-panel.js';
+import { createAnimationPanel } from '../model/animation-panel.js';
 import { createLightingPanel } from '../model/lighting-panel.js';
 
 const slots = {
@@ -23,6 +24,7 @@ const presets = {
 };
 const $ = id => document.getElementById(id);
 
+// 创建带图标和提示的面板按钮。
 function button(label, glyph, className) {
   const el = document.createElement('button');
   el.type = 'button';
@@ -33,10 +35,12 @@ function button(label, glyph, className) {
   return el;
 }
 
-export function createMaterialPanel(controls, onLightingChange) {
+// 连接材质面板与查看器的编辑操作。
+export function createMaterialPanel(controls, onLightingChange, onAnimationToggle, onAnimationImport) {
   const toggle = $('maps-toggle'), panel = $('maps-panel'), materialSelect = $('maps-material');
   const materialContent = $('maps-material-content'), materialState = $('maps-material-state');
   const morph = createMorphPanel($('morph-panel'));
+  const animation = createAnimationPanel($('animation-panel'), onAnimationToggle, onAnimationImport);
   const tabs = [...panel.querySelectorAll('[role="tab"]')];
   const panes = tabs.map(tab => $(tab.getAttribute('aria-controls')));
   const lightingTab = tabs.indexOf($('lighting-tab'));
@@ -52,6 +56,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       onLightingChange();
     refreshLighting();
   });
+  // 使用当前灯光状态刷新灯光面板。
   function refreshLighting() {
     lighting.refresh(sceneViewer?.getLighting() ?? null);
   }
@@ -62,6 +67,7 @@ export function createMaterialPanel(controls, onLightingChange) {
   let busy = false, loadingSlot = '', assignment = null;
   let activeTab = 0;
   const current = () => materials.find(m => m.id === activeId);
+  // 切换检查器的选项卡。
   function showTab(index) {
     activeTab = index;
     for (const [position, tab] of tabs.entries()) {
@@ -88,6 +94,7 @@ export function createMaterialPanel(controls, onLightingChange) {
     };
   }
   const surfaceControls = createSurfaceControls({
+    // 把底色输入写入当前材质。
     changeColor(hex) {
       const target = current();
       if (!target || busy) return;
@@ -95,12 +102,14 @@ export function createMaterialPanel(controls, onLightingChange) {
       savedState(target).baseColor = hex;
       controls.refreshMaterialMaps(target.id);
     },
+    // 更新当前材质的底色透明度。
     changeAlpha(alpha) {
       const target = current();
       if (!target || busy) return;
       viewer.setMaterialBaseAlpha(target.id, alpha);
       savedState(target).baseAlpha = alpha;
     },
+    // 提交当前材质的混合和裁切设置。
     changeSurface(patch) {
       const target = current();
       if (!target || busy) return;
@@ -129,6 +138,7 @@ export function createMaterialPanel(controls, onLightingChange) {
     emissionColor.title = emissionColor.value.toUpperCase();
   };
 
+  // 切换材质检查面板的展开状态。
   function setOpen(open, focus = false) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
@@ -150,16 +160,19 @@ export function createMaterialPanel(controls, onLightingChange) {
     e.preventDefault();
   }, true);
 
+  // 获取用于识别当前材质的键。
   function materialKey(material) {
     const index = materials.findIndex(m => m.id === material.id);
     return JSON.stringify([index, asset.set || asset.kind === 'material' ? '' : material.name]);
   }
+  // 查询指定材质保存的编辑状态。
   function savedState(material) {
     if (!history.has(asset)) history.set(asset, new Map());
     const states = history.get(asset), key = materialKey(material);
     if (!states.has(key)) states.set(key, { files: new Map(), strengths: new Map(), maskChannel: 'rgb' });
     return states.get(key);
   }
+  // 生成通道强度的滑条与数值框。
   function createStrength(slot, label) {
     const field = document.createElement('div'), caption = document.createElement('span');
     const input = document.createElement('input'), value = document.createElement('input');
@@ -181,10 +194,12 @@ export function createMaterialPanel(controls, onLightingChange) {
     value.dataset.strengthValue = slot;
     value.setAttribute('aria-label', label + '强度数值');
 
+    // 同步滑条轨道的显示。
     function updateTrack() {
       input.value = String(strength);
       input.style.setProperty('--strength-fill', (input.valueAsNumber / max * 100) + '%');
     }
+    // 应用当前输入的强度值。
     function apply(next) {
       const target = current();
       if (!target || input.disabled || next === strength) return;
@@ -193,6 +208,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       strength = next;
       updateTrack();
     }
+    // 提交已确认的强度输入。
     function commit() {
       const next = value.valueAsNumber;
       if (Number.isFinite(next)) apply(Math.max(0, Math.min(max, next)));
@@ -224,6 +240,7 @@ export function createMaterialPanel(controls, onLightingChange) {
     field.append(caption, input, value);
     return {
       field,
+      // 同步强度输入与当前材质。
       refresh(map, reason) {
         strength = map.strength;
         value.value = String(strength);
@@ -237,6 +254,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       }
     };
   }
+  // 重绘对应贴图通道的缩略图。
   function refreshThumbnail(slot, row, materialId) {
     const material = viewer.getEditableMaterial(materialId);
     const desc = describe(material, slot, viewer);
@@ -274,6 +292,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       row.thumbnail.hidden = false;
     });
   }
+  // 按所选材质刷新面板内容。
   function refresh() {
     materials = viewer?.getEditableMaterials() || [];
     materialSelect.disabled = busy;
@@ -316,6 +335,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       b.setAttribute('aria-pressed', String(b.dataset.channel === (material.maskChannel || 'rgb').toLowerCase()));
     }
   }
+  // 为通道读取并绑定指定贴图。
   async function assign(slot, selection) {
     const target = current();
     if (!target || busy) return;
@@ -349,6 +369,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       }
     }
   }
+  // 把贴图分量映射应用到材质。
   async function applyRouting(routing) {
     const material = current();
     if (!material || busy) return;
@@ -371,6 +392,7 @@ export function createMaterialPanel(controls, onLightingChange) {
     const preset = presets[e.target.value];
     if (preset) void applyRouting({ ...preset });
   };
+  // 响应用户对通道分量的修改。
   function changeRouting() {
     const routing = Object.fromEntries(routingInputs.map(el => [el.dataset.route, el.value]));
     routing.smoothness = $('mask-surface-type').value === 'smoothness';
@@ -429,7 +451,7 @@ export function createMaterialPanel(controls, onLightingChange) {
       else message.textContent = '每个通道请拖入一张贴图。';
     };
   }
-  // A drop inside the editor must never replace the model on the stage.
+  // 拖放到编辑器内的文件只用于编辑，避免替换舞台上的模型。
   for (const el of [panel, dialog]) {
     for (const type of ['dragover','drop']) el.addEventListener(type, e => {
       if (!e.dataTransfer.types.includes('Files')) return;
@@ -465,6 +487,7 @@ export function createMaterialPanel(controls, onLightingChange) {
     viewer.setMaterialRenderFace(material.id, renderFace.value);
     savedState(material).renderFace = renderFace.value;
   };
+  // 解除面板与当前场景的绑定。
   function detach() {
     generation++;
     assignment?.abort();
@@ -483,21 +506,26 @@ export function createMaterialPanel(controls, onLightingChange) {
     materialState.hidden = false;
     materialContent.hidden = true;
     morph.clear();
+    animation.clear();
     refreshLighting();
     showTab(0);
   }
-  function attachModel(next) {
+  // 接入模型预览及其可编辑材质。
+  function attachModel(next, nextAsset) {
     // 白模一出来就能调形态键，贴图在后台继续加载。
     sceneViewer = next;
     morph.attach(next);
+    animation.attach(next, nextAsset);
     toggle.hidden = false;
   }
+  // 打开灯光设置面板。
   function openLighting() {
     if (!sceneViewer) return;
     setOpen(true);
     showTab(lightingTab);
     tabs[lightingTab].focus();
   }
+  // 根据预览内容挂载材质面板。
   async function attach(next, nextAsset) {
     const id = generation;
     viewer = next;
@@ -531,5 +559,6 @@ export function createMaterialPanel(controls, onLightingChange) {
     materialContent.hidden = !materials.length;
     refresh();
   }
-  return { attachModel, attach, detach, openLighting, refreshLighting };
+  return { attachModel, attach, detach, openLighting, refreshLighting, refreshAnimation: animation.refresh };
 }
+

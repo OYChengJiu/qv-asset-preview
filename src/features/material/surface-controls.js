@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 
+// 创建材质底色和透明属性的编辑控件。
 export function createSurfaceControls({ changeColor, changeAlpha, changeSurface }) {
   const type = $('maps-surface-type'), blend = $('maps-blending-mode'), clip = $('maps-alpha-clipping');
   const cutoff = $('maps-alpha-cutoff'), cutoffRange = $('maps-alpha-cutoff-range');
@@ -36,14 +37,17 @@ export function createSurfaceControls({ changeColor, changeAlpha, changeSurface 
   colorField.append(caption, values);
   let currentColor = '#ffffff', currentAlpha = 1, currentSurface, disabled = true;
 
+  // 更新颜色控件的底色及透明度提示。
   function displayColor() {
     color.style.setProperty('--base-alpha', currentAlpha);
     color.title = currentColor.toUpperCase() + ' · A ' + currentAlpha;
   }
+  // 将底色同步到三个颜色数值框。
   function syncRgb() {
     for (const [index, input] of rgb.entries())
       input.value = String(parseInt(currentColor.slice(1 + index * 2, 3 + index * 2), 16));
   }
+  // 把有效的颜色输入应用到材质。
   function applyRgb(hex) {
     if (disabled || currentColor === hex) return;
     changeColor(hex);
@@ -72,6 +76,7 @@ export function createSurfaceControls({ changeColor, changeAlpha, changeSurface 
   };
   alpha.onblur = () => { alpha.value = String(currentAlpha); };
 
+  // 根据裁切阈值更新透明提示。
   function displayAlphaHint() {
     const clipping = currentSurface?.alphaClipping ?? false;
     const completelyClipped = clipping && currentAlpha < currentSurface.alphaCutoff;
@@ -83,6 +88,7 @@ export function createSurfaceControls({ changeColor, changeAlpha, changeSurface 
     if (alphaHint.textContent !== message) alphaHint.textContent = message;
   }
 
+  // 同步表面属性相关的控件及可用状态。
   function displaySurface() {
     type.value = currentSurface.surfaceType;
     blend.value = currentSurface.blendingMode;
@@ -96,6 +102,7 @@ export function createSurfaceControls({ changeColor, changeAlpha, changeSurface 
     cutoff.disabled = cutoffRange.disabled = disabled || !clip.checked;
     displayAlphaHint();
   }
+  // 提交表面设置并同步界面。
   function applySurface(patch, editingCutoff = false) {
     if (disabled) return;
     const next = changeSurface(patch);
@@ -119,6 +126,7 @@ export function createSurfaceControls({ changeColor, changeAlpha, changeSurface 
 
   return {
     colorField,
+    // 接收当前材质状态并刷新全部控件。
     refresh(hex, opacity, surface, locked) {
       currentColor = hex.toLowerCase();
       currentAlpha = opacity;

@@ -5,7 +5,7 @@ import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { Layer } from '@babylonjs/core/Layers/layer.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import { Color4 } from '@babylonjs/core/Maths/math.color.js';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { createNavigation } from './viewer-navigation.js';
 import { createTextureQuality, assetTextures } from './viewer-textures.js';
 import { createSceneLighting } from './scene-lighting.js';
@@ -17,6 +17,7 @@ import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder.js';
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
 import '@babylonjs/core/Animations/animatable.js';
+import { AnimationGroup } from '@babylonjs/core/Animations/animationGroup.js';
 import '@babylonjs/loaders/glTF/2.0/glTFLoader.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_clearcoat.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_unlit.js';
@@ -36,12 +37,40 @@ import { createWireComparison } from './inspection-wire.js';
 import { createTransparentOrder } from './transparent-order.js';
 import { createMaterialEditor, loadOriginalMasks } from '../material/material-editor.js';
 import { bindFbxMaps } from './fbx-materials.js';
-import { modelSource, studioEnvironment } from './model-source.js';
+import { animationSource, modelSource, studioEnvironment } from './model-source.js';
 import { makeMaterialAsset } from '../material/material-asset.js';
 import { loadFnOSModelTextures } from '../../platform/fnos/fnos.js';
 
 const materialPath = mat => mat?._internalMetadata?.gltf?.pointers
   ?.find(path => /^\/materials\/\d+$/.test(path));
+
+// 用完整的节点层级区分同名骨骼，避免把动作误绑到另一个关节。
+function jointPath(node) {
+  const names = [];
+  for (let item = node; item?.parent; item = item.parent) names.unshift(item.name);
+  return JSON.stringify(names);
+}
+
+// 某些 FBX 的根轨道已烘入枢轴变换，去掉重复部分后才能在同一骨架上播放。
+function cloneJointTrack(animation, source) {
+  const track = animation.clone(true);
+  const prefix = source.name + '_$AssimpFbx$_';
+  if (!source.parent?.name.startsWith(prefix)) return track;
+  let base = source.parent;
+  while (base.parent?.name.startsWith(prefix)) base = base.parent;
+  const helpers = source.parent.computeWorldMatrix(true).multiply(base.parent.computeWorldMatrix(true).clone().invert());
+  const scale = new Vector3(), offset = new Vector3(), rotation = new Quaternion();
+  if (!helpers.decompose(scale, rotation, offset) || !scale.equalsWithEpsilon(Vector3.One(), .001)) return track;
+  const inverse = helpers.clone().invert();
+  const keys = track.getKeys(), first = keys[0]?.value;
+  if (track.targetProperty === 'position' && first?.equalsWithEpsilon(offset, .001)) {
+    for (const key of keys) key.value = Vector3.TransformCoordinates(key.value, inverse);
+  } else if (track.targetProperty === 'rotationQuaternion' && first && Math.abs(Quaternion.Dot(first, rotation)) > .99999) {
+    const correction = rotation.conjugate();
+    for (const key of keys) key.value = correction.multiply(key.value);
+  }
+  return track;
+}
 
 // glTF 导入器会把不透明材质的 A 改成 1。解析时留一份原值，用户切到透明后就能接着用。
 function rememberSurface(options, sources) {
@@ -77,6 +106,7 @@ function createBlendBackground(scene) {
   return layer;
 }
 
+// 生成用于稳定模型落地感的接触阴影。
 function contactShadow(scene) {
   const texture = new DynamicTexture('接触阴影', 128, scene, false);
   const ctx = texture.getContext();
@@ -101,6 +131,7 @@ function contactShadow(scene) {
   return ground;
 }
 
+// 初始化三维场景并提供查看器操作。
 export function createViewer(canvas) {
   const engine = new Engine(canvas, true, { alpha: true, stencil: true, preserveDrawingBuffer: true });
   engine.enableOfflineSupport = false;
@@ -116,6 +147,7 @@ export function createViewer(canvas) {
   const inspection = { chosen: 0, hover: null, meshIds: new Map(), highlighted: -1, flash: null };
   new InspectionFloor(shadow.material, inspection);
   let active = null;
+  let animationIndex = 0;
   let textured = null;
   let currentRequest = null;
   let meshMaterials = new Map();
@@ -127,6 +159,8 @@ export function createViewer(canvas) {
   let edgePreview = null;
   let wireComparison = null;
   let skeletonLines, skeletonFrame;
+  let standaloneJoints = new Set();
+  // 切换骨架辅助对象的可见性。
   function setSkeletonVisible(on) {
     if (skeletonFrame) scene.onBeforeRenderObservable.remove(skeletonFrame);
     skeletonFrame = null;
@@ -146,7 +180,18 @@ export function createViewer(canvas) {
       links.set(to, from);
       segments.push({ mesh, parent, bone, points: [new Vector3(), new Vector3()] });
     }
-    if (!segments.length) return;
+    // 独立骨架沿用导入节点的位置，根关节加十字标记以便查看单骨骼文件。
+    const looseLines = [];
+    for (const node of standaloneJoints) {
+      let parent = node.parent;
+      while (parent && !standaloneJoints.has(parent)) parent = parent.parent;
+      if (parent) looseLines.push({ nodes: [parent, node], points: [new Vector3(), new Vector3()] });
+      else for (const axis of ['x', 'y', 'z'])
+        looseLines.push({ nodes: [node, node], axis, points: [new Vector3(), new Vector3()] });
+    }
+    if (!segments.length && !looseLines.length) return;
+    const marker = (bounds?.size.length() || 1) * .018;
+    // 在渲染时同步查看器需要的状态。
     function update() {
       for (const { mesh, parent, bone, points } of segments) {
         for (const [i, joint] of [parent, bone].entries()) {
@@ -157,9 +202,16 @@ export function createViewer(canvas) {
           } else joint.getAbsolutePositionToRef(mesh, points[i]);
         }
       }
+      for (const { nodes, points, axis } of looseLines) {
+        nodes.forEach((node, i) => points[i].copyFrom(node.getAbsolutePosition()));
+        if (axis) {
+          points[0][axis] -= marker;
+          points[1][axis] += marker;
+        }
+      }
     }
     update();
-    const lines = segments.map(segment => segment.points);
+    const lines = [...segments, ...looseLines].map(segment => segment.points);
     skeletonLines = CreateLineSystem('骨骼叠加', { lines, updatable: true }, scene);
     skeletonLines.color.set(.3, .85, 1);
     skeletonLines.isPickable = false;
@@ -174,13 +226,16 @@ export function createViewer(canvas) {
   const navigation = createNavigation(scene, canvas, mesh => meshMaterials.has(mesh), mesh => {
     inspection.highlighted = inspection.meshIds.get(mesh) ?? -1;
   });
+  // 切换选中的材质检查通道。
   function setRenderMode(mode) {
     inspection.chosen = modeNumber[mode] ?? 0;
     inspection.hover = null;
   }
+  // 更新悬停时的临时检查通道。
   function setHoverMode(mode) {
     inspection.hover = mode == null ? null : modeNumber[mode] ?? null;
   }
+  // 将当前画质应用到模型贴图。
   function refreshTextures() {
     if (!stats) return;
     const textures = assetTextures(new Set([...meshMaterials.values()].filter(Boolean)), scene);
@@ -197,6 +252,7 @@ export function createViewer(canvas) {
   const transparentOrder = createTransparentOrder(scene);
   const sourceSurfaces = new WeakMap();
   let blendBackground;
+  // 更新透明网格的绘制排序。
   function updateTransparency() {
     transparentOrder.refresh(meshMaterials);
     const enabled = [...meshMaterials.values()].some(mat =>
@@ -204,10 +260,18 @@ export function createViewer(canvas) {
     if (enabled) blendBackground ??= createBlendBackground(scene);
     if (blendBackground) blendBackground.isEnabled = enabled;
   }
-  function commit(asset, warnings, signal, unit, sourceMaps = null) {
+  // 将已准备的资产设为当前场景内容。
+  function commit(asset, warnings, signal, unit, sourceMaps = null, jointIndices = null) {
     if (signal.aborted || disposed) { asset.dispose(); throw new DOMException('加载已取消', 'AbortError'); }
     const meshes = asset.meshes.filter(mesh => mesh.getTotalVertices() > 0);
-    if (!meshes.length) { asset.dispose(); throw new Error('模型中没有可显示的网格。'); }
+    const joints = new Set();
+    if (!meshes.length && jointIndices?.size) {
+      for (const node of asset.transformNodes) {
+        const pointer = node._internalMetadata?.gltf?.pointers?.find(path => /^\/nodes\/\d+$/.test(path));
+        if (pointer && jointIndices.has(Number(pointer.slice(7)))) joints.add(node);
+      }
+    }
+    if (!meshes.length && !joints.size) { asset.dispose(); throw new Error('模型中没有可显示的网格或骨架。'); }
     let min = new Vector3(Infinity, Infinity, Infinity);
     let max = new Vector3(-Infinity, -Infinity, -Infinity);
     const skeletons = new Set(meshes.map(mesh => mesh.skeleton).filter(Boolean));
@@ -219,8 +283,15 @@ export function createViewer(canvas) {
       min = Vector3.Minimize(min, box.minimumWorld);
       max = Vector3.Maximize(max, box.maximumWorld);
     }
+    // 只有骨架时用关节的世界坐标取景，保留当前骨骼层级和动画。
+    for (const joint of joints) {
+      joint.computeWorldMatrix(true);
+      const point = joint.getAbsolutePosition();
+      min = Vector3.Minimize(min, point);
+      max = Vector3.Maximize(max, point);
+    }
     if (![...min.asArray(), ...max.asArray()].every(Number.isFinite)) {
-      asset.dispose(); throw new Error('网格坐标无效。');
+      asset.dispose(); throw new Error(meshes.length ? '网格坐标无效。' : '骨骼坐标无效。');
     }
     quality.replace([]);
     transparentOrder.reset();
@@ -230,15 +301,17 @@ export function createViewer(canvas) {
     textured?.dispose();
     textured = null;
     active = asset;
+    animationIndex = 0;
+    standaloneJoints = joints;
     edgePreview = null;
     active.addAllToScene();
-    morphs.attach(meshes, asset.animationGroups[0]);
+    morphs.attach(meshes);
     meshMaterials = new Map(meshes.map(mesh => [mesh, mesh.material]));
     geometryMaterials = new Map(meshMaterials);
     const used = new Set([...meshMaterials.values()].filter(Boolean));
     const size = max.subtract(min);
     const mid = min.add(max).scale(.5);
-    bounds = { size, mid };
+    bounds = { size: joints.size && !size.lengthSquared() ? new Vector3(1, 1, 1) : size, mid };
     shadow.position.set(mid.x, min.y - size.length() * .002, mid.z);
     shadow.scaling.set(Math.max(size.x * 1.65, size.y * .5), 1, Math.max(size.z * 1.65, size.y * .62));
     navigation.setBounds(bounds);
@@ -250,14 +323,15 @@ export function createViewer(canvas) {
       const edit = editor.register(mat, Boolean(sourceMaps), sourceMaps, sourceSurfaces.get(mat));
       edit.plugin = new InspectionChannels(mat, inspection, edit);
     }
-    shadow.setEnabled(true);
+    shadow.setEnabled(meshes.length > 0);
     updateTransparency();
     const geometries = new Set(meshes.map(mesh => mesh.geometry || mesh.sourceMesh?.geometry || mesh));
     stats = {
       geometries: geometries.size, vertices: [...geometries].reduce((sum, geometry) => sum + geometry.getTotalVertices(), 0),
       dimensions: { width: size.x, height: size.y, length: size.z, unit },
       meshes: meshes.length, materials: used.size, animations: asset.animationGroups.length,
-      hasSkeleton: skeletons.size > 0,
+      hasSkeleton: skeletons.size > 0 || joints.size > 0,
+      skeletonOnly: joints.size > 0,
       triangles: meshes.reduce((sum, mesh) => {
         const mode = mesh.material?.fillMode ?? 0;
         const count = mesh.getTotalIndices() || mesh.getTotalVertices();
@@ -268,11 +342,13 @@ export function createViewer(canvas) {
     refreshTextures();
     return stats;
   }
+  // 取消旧加载请求并建立新请求状态。
   function startRequest() {
     currentRequest?.abort();
     currentRequest = new AbortController();
     return currentRequest.signal;
   }
+  // 按原材质索引给已显示的模型补齐贴图。
   function installModelMaterials(container) {
     // 材质名可能重复。用 glTF 里的材质索引，把贴图挂回已经显示的白模上。
     const materials = new Map(container.materials.map(mat => [materialPath(mat), mat]));
@@ -349,6 +425,7 @@ export function createViewer(canvas) {
   const observer = new ResizeObserver(() => engine.resize());
   observer.observe(canvas);
   return {
+    // 加载模型并可先显示白模。
     async showModel(primary, files = []) {
       const signal = startRequest();
       const source = await modelSource(primary, files, signal);
@@ -356,11 +433,12 @@ export function createViewer(canvas) {
         signal.throwIfAborted();
         rememberSurface(source.options.pluginOptions.gltf, sourceSurfaces);
         const asset = await LoadAssetContainerAsync(source.first, scene, source.options);
-        const result = commit(asset, source.warnings, signal, /\.(gltf|glb)$/i.test(primary.name) ? 'm' : '模型单位');
-        if (/\.fbx$/i.test(primary.name)) edgePreview = createEdgePreview([...meshMaterials.keys()], signal);
-        if (!source.staged) { source.release(); return result; }
+        const result = commit(asset, source.warnings, signal, /\.(gltf|glb)$/i.test(primary.name) ? 'm' : '模型单位', null, source.joints);
+        if (!result.skeletonOnly && /\.fbx$/i.test(primary.name)) edgePreview = createEdgePreview([...meshMaterials.keys()], signal);
+        if (!source.staged || result.skeletonOnly) { source.release(); return result; }
         // 先把几何交给界面显示。等白模出现在画面上，再由界面调用 finishMaterials 补贴图。
         return { ...result, async finishMaterials(progress, onPreview) {
+          // 暂存模型材质以供后续绑定。
           async function stageMaterials(entries, isPreview) {
             let container;
             const warnings = isPreview ? [] : source.warnings;
@@ -415,6 +493,7 @@ export function createViewer(canvas) {
         throw error;
       }
     },
+    // 显示材质球及其材质。
     async showMaterial(maps = {}, shape = 'sphere') {
       const signal = startRequest();
       const asset = await makeMaterialAsset(scene, maps, shape, signal);
@@ -438,6 +517,7 @@ export function createViewer(canvas) {
     getEditableMaterial: editor.material,
     getMaterialBaseAlpha: editor.baseAlpha, setMaterialBaseAlpha: editor.setBaseAlpha,
     getMaterialSurface: editor.surface,
+    // 更新当前材质的表面渲染属性。
     setMaterialSurface(id, patch) {
       editor.setSurface(id, patch);
       if (patch.surfaceType || patch.blendingMode) updateTransparency();
@@ -445,6 +525,7 @@ export function createViewer(canvas) {
     getMaterialRenderFace: editor.renderFace, setMaterialRenderFace: editor.setRenderFace,
     getMaterialBaseColor: editor.baseColor, setMaterialBaseColor: editor.setBaseColor,
     getMaterialEmissiveColor: editor.emissiveColor, setMaterialEmissiveColor: editor.setEmissiveColor,
+    // 在预览中短暂标出指定材质。
     flashMaterial(id) {
       const material = editor.material(id);
       if (material) inspection.flash = { material, end: performance.now() + 760, opacity: .84 };
@@ -452,25 +533,92 @@ export function createViewer(canvas) {
     getMaterialMask: editor.mask, getMaterialOverride: editor.override, getEffectiveMap: editor.effective,
     getMaterialStrength: editor.strength, setMaterialStrength: editor.setStrength, setMaskRouting: editor.setRouting,
     getEdgePreview: () => edgePreview,
+    // 获取可在检查器中操作的网格。
     getInspectableMeshes() { return [...meshMaterials.keys()]; },
+    // 列出网格和对应材质供检查器使用。
     getInspectableEntries() { return [...meshMaterials].map(([mesh, material]) => ({ mesh, material })); },
+    // 判断当前模型是否包含形态键。
     hasMorphTargets() { return [...meshMaterials.keys()].some(mesh => mesh.morphTargetManager?.numTargets > 0); },
     listMorphGroups: morphs.list, setMorphWeight: morphs.setWeight,
+    // 更新被高亮显示的网格。
     setHighlightedMesh(mesh) {
       inspection.highlighted = inspection.meshIds.get(mesh) ?? -1;
     },
+    // 取消尚未完成的加载。
     cancel() { currentRequest?.abort(); },
+    // 打开或关闭线框视图。
     setWireframe(on) { setRenderMode(on ? 'wireframe' : 'pbr'); },
+    // 切换模型自动旋转。
     setAutoRotate(on) { rotating = Boolean(on); },
-    setAnimation(on) {
-      const clip = active?.animationGroups[0];
-      if (!clip) return;
-      if (on) {
-        clip.play(true);
-        morphs.pauseEdited();
-      } else clip.pause();
+    // 依照模型中的原始顺序列出动画，未命名的动画使用序号。
+    listAnimations() {
+      return (active?.animationGroups ?? []).map((clip, index) => ({ index, name: clip.name?.trim() || `动画 ${index + 1}` }));
     },
+    // 将导入的动画重新绑定到当前模型，临时动作文件不进入可见场景。
+    async addAnimations(file) {
+      const owner = active, signal = currentRequest?.signal;
+      if (!owner || !signal || !stats?.hasSkeleton) throw new Error('请先打开一个带骨架的模型。');
+      const source = await animationSource(file, signal);
+      signal.throwIfAborted();
+      const motion = await LoadAssetContainerAsync(source, scene, {
+        pluginExtension: source.name.endsWith('.glb') ? '.glb' : '.gltf',
+        pluginOptions: { gltf: { animationStartMode: 0 } },
+      });
+      try {
+        signal.throwIfAborted();
+        if (owner !== active) throw new DOMException('预览已切换', 'AbortError');
+        const joints = new Set([...standaloneJoints, ...owner.skeletons.flatMap(rig =>
+          rig.bones.map(bone => bone.getTransformNode()).filter(Boolean))]);
+        const candidates = new Set();
+        for (const joint of joints) {
+          // FBX 的预旋转和位移可能存放在骨骼的上级节点中。
+          for (let node = joint; node?.parent; node = node.parent) candidates.add(node);
+        }
+        const paths = new Map();
+        for (const node of candidates) {
+          const path = jointPath(node);
+          paths.set(path, paths.has(path) ? null : node);
+        }
+        const added = [];
+        for (const clip of motion.animationGroups) {
+          const tracks = clip.targetedAnimations.map(({ animation, target: source }) =>
+            ({ animation, source, target: paths.get(jointPath(source)) })).filter(track => track.target);
+          if (!tracks.some(track => joints.has(track.target))) continue;
+          const label = file.name.replace(/\.fbx$/i, '');
+          const group = new AnimationGroup(clip.name ? `${label} · ${clip.name}` : label, scene);
+          for (const { animation, source, target } of tracks) group.addTargetedAnimation(cloneJointTrack(animation, source), target);
+          added.push(group);
+        }
+        if (!added.length) throw new Error('没有匹配到当前模型的骨骼。请选择使用同一骨架层级的 FBX 动作。');
+        owner.animationGroups.push(...added);
+        return added.length;
+      } finally {
+        motion.dispose();
+      }
+    },
+    // 读取当前选中的动画及其播放状态。
+    getAnimationState() {
+      return { index: animationIndex, playing: Boolean(active?.animationGroups[animationIndex]?.isPlaying) };
+    },
+    // 暂停或播放指定动画，切换时恢复上一条动画直接修改过的姿势。
+    setAnimation(on, index = animationIndex) {
+      const clip = active?.animationGroups[index];
+      if (!clip) return;
+      if (index !== animationIndex) {
+        const previous = active.animationGroups[animationIndex];
+        if (previous?.isStarted) {
+          previous.reset();
+          previous.stop(true);
+        }
+        animationIndex = index;
+      }
+      if (on) clip.play(true);
+      else if (clip.isPlaying) clip.pause();
+      morphs.pauseEdited(clip);
+    },
+    // 按显示区域调整渲染尺寸。
     resize() { engine.resize(); },
+    // 停止渲染并释放场景资源。
     dispose() {
       disposed = true;
       currentRequest?.abort();

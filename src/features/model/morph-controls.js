@@ -12,12 +12,14 @@ function groupOwner(mesh) {
     : { key: mesh, owner: mesh };
 }
 
+// 管理形态键分组及其手动权重。
 export function createMorphControls() {
   const groups = new Map();
-  const edited = new Set();
+  const edited = new Map();
   let animation;
 
-  function attach(meshes, clip) {
+  // 登记当前模型可用的形态键。
+  function attach(meshes, clip = null) {
     groups.clear();
     edited.clear();
     animation = clip;
@@ -40,13 +42,16 @@ export function createMorphControls() {
   }
 
   // Babylon 在重新播放时会唤醒所有轨道。只暂停手动调过的形态键，骨骼和其他表情继续动。
-  function pauseEdited() {
-    if (!edited.size || !animation) return;
-    for (const track of animation.animatables) {
+  function pauseEdited(clip = animation) {
+    animation = clip;
+    if (!edited.size) return;
+    for (const track of animation?.animatables ?? []) {
       if (edited.has(track.target)) track.pause();
     }
+    for (const [target, value] of edited) target.influence = value;
   }
 
+  // 列出形态键分组和当前权重。
   function list() {
     return [...groups.values()].map(({ id, name, managers }) => {
       const manager = managers[0];
@@ -58,6 +63,7 @@ export function createMorphControls() {
     });
   }
 
+  // 设置指定形态键权重并处理相关动画。
   function setWeight(groupId, targetId, value) {
     const group = groups.get(String(groupId));
     const index = Number(targetId);
@@ -68,8 +74,7 @@ export function createMorphControls() {
     if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('形态键权重需在 0 到 1 之间。');
     for (const manager of group.managers) {
       const target = manager.getTarget(index);
-      edited.add(target);
-      target.influence = value;
+      edited.set(target, value);
     }
     pauseEdited();
   }

@@ -1,26 +1,29 @@
 import { icon } from '../../shared/icons.js';
 import { isTextureFile } from './materials.js';
 import { fnOSFilePath, isFnOS, listModelDirectory, readFnOSTexture, readFnOSTexturePreview } from '../../platform/fnos/fnos.js';
-import { authorizeTextureDirectory, pickFnOSTexture } from '../../platform/fnos/fnos-texture-picker.js';
+import { authorizeFnOSDirectory, pickFnOSTexture } from '../../platform/fnos/fnos-texture-picker.js';
 
 const $ = id => document.getElementById(id);
 const parent = path => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const join = (path, name) => path ? path + '/' + name : name;
+const join = (path, name) => !name ? path : path ? path + '/' + name : name;
 const localPath = file => (file.webkitRelativePath || file.name).replaceAll('\\', '/');
 const collator = new Intl.Collator('zh-CN', {numeric: true});
 
+// 管理本机和飞牛贴图的选择流程。
 export function createTextureSource(onChoose) {
   const dialog = $('map-source'), input = $('map-file');
   const list = $('map-dir-list'), pathLabel = $('map-dir-path'), up = $('map-dir-up');
   const more = $('map-dir-more'), grant = $('map-dir-grant'), directoryStatus = $('map-dir-status');
   const status = $('map-source-status');
   let asset = null, slot = '', nasPath = '', base = '', folder = '', nextCursor = null;
+  let directoryKind = 'texture';
   let files = new Map(), rows = new Map(), pending = null;
   let thumbnails;
   const recent = new Map();
+  // 读取 NAS 贴图并维护有限大小的缓存。
   async function readNAS(path, signal, known) {
-    // A cached file only becomes usable after the server rechecks the current
-    // session, path and ACL and confirms its current ETag.
+    // 只有服务器重新核验会话、路径和访问控制列表，
+    // 并确认当前 ETag 后，才能复用缓存文件。
     const previous = recent.get(path) || known?.get(path);
     let file;
     try { file = await readFnOSTexture(path, signal, previous); }
@@ -43,18 +46,21 @@ export function createTextureSource(onChoose) {
     return file;
   }
 
+  // 中止当前目录或文件读取。
   function cancel() {
     pending?.abort();
     pending = null;
     list.removeAttribute('aria-busy');
     more.disabled = grant.disabled = $('map-from-nas').disabled = false;
   }
+  // 取消上一项读取并开始新任务。
   function begin() {
     cancel();
     pending = new AbortController();
     status.textContent = '';
     return pending.signal;
   }
+  // 关闭选择器并释放临时状态。
   function close() {
     thumbnails?.abort();
     cancel();
@@ -66,12 +72,14 @@ export function createTextureSource(onChoose) {
   dialog.addEventListener('close', () => { if (!dialog.open) close(); });
   $('map-source-close').onclick = close;
 
+  // 结束选择并把结果交给材质面板。
   function finish(selection) {
     if (!asset || !dialog.open) return;
     const selectedSlot = slot;
     close();
     onChoose(selectedSlot, selection);
   }
+  // 等待本机文件选择或取消。
   function pickLocalTexture(signal) {
     return new Promise((resolve, reject) => {
       const cleanup = () => {
@@ -90,14 +98,16 @@ export function createTextureSource(onChoose) {
       catch (error) { cleanup(); reject(error); }
     });
   }
-  function selectFile(name) {
-    const path = join(join(base, folder).replace(/\/$/, ''), name);
-    const cached = files.get(path);
-    if (cached) finish(cached);
-    else if (nasPath) finish(signal => readNAS(path, signal));
+  // NAS 贴图在应用前重新核验权限和文件版本，也包括模型已载入的贴图。
+  function selectPath(path) {
+    if (nasPath) {
+      const known = files;
+      finish(signal => readNAS(path, signal, known));
+    } else if (files.has(path)) finish(files.get(path));
   }
+  // 把已知贴图和子目录补进目录列表。
   function addKnownFiles() {
-    const dir = folder ? join(base, folder) : base;
+    const dir = join(base, folder);
     const prefix = dir ? dir + '/' : '';
     for (const path of files.keys()) {
       if (!path.startsWith(prefix)) continue;
@@ -105,6 +115,7 @@ export function createTextureSource(onChoose) {
       if (name) rows.set(name, {name, directory: child !== undefined});
     }
   }
+  // 按文件夹和文件重绘列表。
   function draw() {
     thumbnails?.abort();
     thumbnails = new AbortController();
@@ -112,6 +123,7 @@ export function createTextureSource(onChoose) {
     const previews = new Map();
     const queue = new Set();
     let active = 0;
+    // 读取并绘制可见图片的缩略图。
     async function preview(button) {
       const path = previews.get(button);
       const limit = 32 * 1024 * 1024;
@@ -132,8 +144,9 @@ export function createTextureSource(onChoose) {
           image.src = tile.toDataURL();
           button.firstElementChild.replaceWith(image);
         } finally { bitmap.close(); }
-      } catch { /* The image icon remains when the thumbnail is unavailable. */ }
+      } catch { /* 缩略图不可用时保留图片图标。 */ }
     }
+    // 按并发上限继续读取可见缩略图。
     function nextPreview() {
       while (!signal.aborted && active < 3 && queue.size) {
         const button = queue.values().next().value;
@@ -159,7 +172,7 @@ export function createTextureSource(onChoose) {
       b.dataset[directory ? 'dirName' : 'fileName'] = name;
       b.append(icon(directory ? 'folder' : 'texture'));
       if (!directory) {
-        previews.set(b, join(join(base, folder).replace(/\/$/, ''), name));
+        previews.set(b, join(join(base, folder), name));
         observer.observe(b);
       }
       const label = document.createElement('span');
@@ -167,12 +180,13 @@ export function createTextureSource(onChoose) {
       b.append(label);
       b.title = name;
       if (directory) b.append(icon('chevron'));
-      b.onclick = directory ? () => load(join(folder, name)) : () => selectFile(name);
+      b.onclick = directory ? () => load(join(folder, name)) : () => selectPath(join(join(base, folder), name));
       return b;
     });
     list.replaceChildren(...nodes);
     more.hidden = nextCursor == null;
   }
+  // 读取目录或追加下一页文件。
   async function load(nextFolder, append = false) {
     if (!asset) return;
     const signal = begin();
@@ -183,7 +197,7 @@ export function createTextureSource(onChoose) {
       addKnownFiles();
       list.scrollTop = 0;
     }
-    const dir = folder ? join(base, folder) : base;
+    const dir = join(base, folder);
     pathLabel.textContent = dir || '已选本机文件';
     pathLabel.title = pathLabel.textContent;
     up.disabled = !folder;
@@ -197,7 +211,7 @@ export function createTextureSource(onChoose) {
     list.setAttribute('aria-busy', 'true');
     more.disabled = true;
     try {
-      const data = await listModelDirectory(asset.file, folder, append ? nextCursor : null, signal);
+      const data = await listModelDirectory(asset.file, folder, append ? nextCursor : null, signal, directoryKind);
       if (signal.aborted) return;
       for (const entry of data.entries) rows.set(entry.name, entry);
       nextCursor = data.nextCursor ?? null;
@@ -216,7 +230,7 @@ export function createTextureSource(onChoose) {
     grant.disabled = true;
     status.textContent = '等待飞牛确认当前目录…';
     try {
-      const ok = await authorizeTextureDirectory(folder ? join(base, folder) : base, signal);
+      const ok = await authorizeFnOSDirectory(join(base, folder), signal);
       if (signal.aborted) return;
       if (ok) await load(folder);
       else status.textContent = '已取消目录授权。';
@@ -233,12 +247,17 @@ export function createTextureSource(onChoose) {
     finish(signal => pickFnOSTexture(signal, (path, readSignal) => readNAS(path, readSignal, known)));
   };
   $('map-from-local').onclick = () => finish(pickLocalTexture);
+  // 打开指定材质通道的贴图选择器。
   function open(nextAsset, nextSlot, label) {
     cancel();
     asset = nextAsset;
     slot = nextSlot;
     nasPath = fnOSFilePath(asset.file);
     base = parent(nasPath || localPath(asset.file));
+    // FBX 和 Textures 常放在同一个素材目录下，从素材目录开始找贴图。
+    const inFbxFolder = /^\/vol[0-9]+\/.+\/fbx\/[^/]+\.fbx$/i.test(nasPath);
+    directoryKind = inFbxFolder ? 'asset-texture' : 'texture';
+    if (inFbxFolder) base = parent(base);
     files = new Map();
     for (const file of asset.companions || []) {
       if (!isTextureFile(file)) continue;
@@ -247,18 +266,19 @@ export function createTextureSource(onChoose) {
     }
     const known = $('map-companions');
     known.open = false;
-    known.hidden = !files.size || (!nasPath && !base);
+    known.hidden = Boolean(nasPath) || !files.size || !base;
     $('map-file-list').replaceChildren(...[...files].map(([path, file]) => {
       const b = document.createElement('button');
       b.textContent = file.name;
       b.title = path;
-      b.onclick = () => finish(file);
+      b.onclick = () => selectPath(path);
       return b;
     }));
-    $('map-source-title').textContent = '指定' + label + '贴图';
-    $('map-from-nas').hidden = !isFnOS();
+    $('map-source-title').textContent = (nasPath ? '选择 NAS ' : '指定') + label + '贴图';
+    $('map-from-nas').hidden = Boolean(nasPath) || !isFnOS();
     dialog.showModal();
     void load('');
   }
   return { open, close, clear() { close(); recent.clear(); } };
 }
+

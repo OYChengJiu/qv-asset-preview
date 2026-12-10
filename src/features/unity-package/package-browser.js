@@ -11,6 +11,7 @@ const types = {
   sbsar: 'Substance 材质', spsm: '智能材质', uasset: 'Unreal 资产', umap: 'Unreal 地图',
 };
 
+// 创建用于资源包浏览器的界面元素。
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -18,6 +19,7 @@ function el(tag, className, text) {
   return node;
 }
 
+// 根据路径判断资源类别。
 function typeOf(item) {
   if (item.directory) return '文件夹';
   const dot = item.name.lastIndexOf('.');
@@ -26,6 +28,7 @@ function typeOf(item) {
   return Object.hasOwn(types, ext) ? types[ext] : ext.toUpperCase();
 }
 
+// 将文件字节数格式化为可读大小。
 function formatSize(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return '未知';
   if (bytes < 1024) return number.format(bytes) + ' B';
@@ -35,12 +38,14 @@ function formatSize(bytes) {
   return Number(value.toFixed(1)) + ' ' + units[index];
 }
 
+// 建立资源包目录与文件索引。
 function makeIndex(entries) {
   const root = { path: '', children: [] };
   const folders = new Map([['', root]]);
   const counts = new Map();
   const all = [];
   let files = 0, skipped = 0;
+  // 将单项资源登记到目录索引。
   function add(parent, name, path, directory, size) {
     const item = { name, path, directory, size, key: path.normalize('NFC').toLowerCase() };
     parent.children.push(item);
@@ -70,6 +75,7 @@ function makeIndex(entries) {
   return { folders, counts, all, files, skipped };
 }
 
+// 创建资源包目录浏览和筛选界面。
 export function createPackageBrowser(root) {
   root.classList.add('package-browser');
   root.hidden = true;
@@ -105,6 +111,7 @@ export function createPackageBrowser(root) {
   next.append(icon('chevron'));
   let index = null, path = '', term = '', matches = [], page = 0;
 
+  // 重绘当前路径的面包屑导航。
   function renderCrumbs() {
     crumbs.replaceChildren();
     let target = '';
@@ -127,6 +134,7 @@ export function createPackageBrowser(root) {
     crumbs.scrollLeft = crumbs.scrollWidth;
   }
 
+  // 重绘当前页中的文件和目录。
   function renderPage() {
     if (!index) return;
     const items = term ? matches : index.folders.get(path).children;
@@ -165,6 +173,7 @@ export function createPackageBrowser(root) {
     prev.hidden = next.hidden = items.length <= pageSize;
   }
 
+  // 进入目标目录并刷新文件列表。
   function navigate(target) {
     if (!index?.folders.has(target)) return;
     path = target;
@@ -175,6 +184,7 @@ export function createPackageBrowser(root) {
     renderPage();
     scroll.focus({ preventScroll: true });
   }
+  // 按搜索条件筛选资源。
   function filter() {
     if (!index) return;
     term = search.value.trim().replaceAll('\\', '/').normalize('NFC').toLowerCase();
@@ -200,6 +210,7 @@ export function createPackageBrowser(root) {
       navigate(path.split('/').slice(0, -1).join('/'));
     }
   });
+  // 切换当前目录的列表页。
   function turnPage(step) {
     page += step;
     renderPage();
@@ -209,6 +220,7 @@ export function createPackageBrowser(root) {
   prev.onclick = () => turnPage(-1);
   next.onclick = () => turnPage(1);
 
+  // 清除资源包列表和导航状态。
   function clear() {
     root.hidden = true;
     index = null;
@@ -222,6 +234,7 @@ export function createPackageBrowser(root) {
     notice.hidden = true;
     q('#package-notice ul').replaceChildren();
   }
+  // 展示指定资源包的目录索引。
   function show(fileName, { entries = [], warnings = [] } = {}) {
     clear();
     index = makeIndex(entries);

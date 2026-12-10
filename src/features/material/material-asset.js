@@ -6,7 +6,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 
-// The engine expects roughness in G and metalness in B of a single linear texture.
+// 引擎要求在同一张线性贴图的 G、B 分量中分别存储粗糙度和金属度。
 async function combineChannels(rough, metal, maxSize) {
   const images = [];
   try {
@@ -38,6 +38,7 @@ async function combineChannels(rough, metal, maxSize) {
   }
 }
 
+// 创建材质预览使用的资源容器。
 export async function makeMaterialAsset(scene, maps, shape, signal) {
   const mesh = shape === 'cube' ? CreateBox('材质立方体', { size: 1.65 }, scene)
     : shape === 'plane' ? CreatePlane('材质平面', { size: 2, sideOrientation: Mesh.BACKSIDE }, scene)
@@ -51,11 +52,13 @@ export async function makeMaterialAsset(scene, maps, shape, signal) {
   }
   mesh.material = mat;
   const textures = [];
+  // 按通道获取材质贴图。
   async function texture(file, color = false) {
     const tex = await loadImageTexture(file, scene, true, color);
     textures.push(tex);
     return tex;
   }
+  // 释放材质及其相关资源。
   function dispose() {
     mesh.dispose();
     mat.dispose();
@@ -86,6 +89,7 @@ export async function makeMaterialAsset(scene, maps, shape, signal) {
     signal.throwIfAborted();
     return {
       meshes: [mesh], materials: [mat], animationGroups: [],
+      // 把容器内的资源加入场景。
       addAllToScene() { mesh.setEnabled(true); },
       dispose
     };

@@ -1,3 +1,4 @@
+// 读取压缩包内的预览图。
 async function getIcon({file, engineUrl, wasmUrl}) {
   const {default: SevenZip} = await import(/* @vite-ignore */ engineUrl);
   const lines = [];
@@ -11,10 +12,11 @@ async function getIcon({file, engineUrl, wasmUrl}) {
     path: /^Path = (.+)$/m.exec(block)?.[1]?.replace(/\\/g, '/'),
     size: Number(/^Size = (\d+)$/m.exec(block)?.[1]),
   }));
-  // Read only the published graph description and the image it explicitly names.
+  // 仅读取已发布的材质图描述及其中明确指定的图片。
   const metadata = entries.find(e => e.size > 0 && e.size < 2e6 &&
     /^assemblies\/content\/\d+\/[\w .-]+\.xml$/i.test(e.path));
   if (!metadata) return null;
+  // 从压缩包提取指定内容。
   function extract(entry) {
     if (archive.callMain(['e', '-y', '-bd', '-spd', '--', source, entry.path]) !== 0) throw new Error();
     return FS.readFile(entry.path.split('/').pop());

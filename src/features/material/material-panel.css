@@ -44,6 +44,22 @@
   .maps-tabs [role="tab"] { padding-inline: 3px; font-size: 11px; }
 }
 .inspector-empty { margin: 0; padding: 15px 14px; color: #b5bbc7; font-size: 12px; }
+.animation-list { list-style: none; margin: 0; padding: 4px 12px; }
+.animation-actions { padding: 10px 12px 2px; }
+.animation-actions button { width: auto; min-height: 30px; padding: 0 10px; border: 1px solid var(--inspector-border); border-radius: 4px; background: var(--inspector-field); }
+.animation-actions button:not(:disabled):hover { background: #353b45; }
+#animation-import-status { white-space: pre-line; overflow-wrap: anywhere; padding-bottom: 6px; }
+.animation-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px;
+  align-items: center; padding: 8px 2px; color: #ebedf3; font-size: 12px;
+}
+.animation-list li + li { border-top: 1px solid #40454f; }
+.animation-list span { overflow-wrap: anywhere; }
+.animation-play {
+  width: auto; min-width: 52px; min-height: 28px; padding: 0 8px;
+  border: 1px solid var(--inspector-border); border-radius: 4px; background: var(--inspector-field);
+}
+.animation-play:hover { background: #353b45; }
 .material-field {
   display: grid; grid-template-columns: 25px auto minmax(0,1fr); align-items: center;
   gap: 9px; padding: 10px 12px; font-size: 12px; color: #c8cbd2;
@@ -171,15 +187,15 @@
 #maps-feedback, #map-source-status { margin: 10px 0 0; font-size: 12px; color: #c1c1cb; overflow-wrap: anywhere; }
 #maps-feedback { margin: 10px 12px; }
 #maps-feedback:empty, #map-source-status:empty { display: none; }
-#map-source {
+:is(#map-source, #animation-source) {
   width: min(465px, calc(100vw - 26px)); max-height: calc(100dvh - 30px); overflow: auto;
   border: 1px solid #3d3d42; border-radius: 12px; padding: 16px; color: #f0f0f2; background: #19191c;
   box-shadow: 0 12px 48px #0008; scrollbar-width: thin;
 }
-#map-source::backdrop { background: #08080a80; }
-#map-source-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0 4px; }
-#map-source-actions button { flex: 1; border-radius: 5px; gap: 6px; background: #2e2e33; min-height: 33px; }
-#map-source-actions button:hover { background: #414149; }
+:is(#map-source, #animation-source)::backdrop { background: #08080a80; }
+:is(#map-source-actions, #animation-source-actions) { display: flex; flex-wrap: wrap; gap: 8px; margin: 15px 0 4px; }
+:is(#map-source-actions, #animation-source-actions) button { flex: 1; border-radius: 5px; gap: 6px; background: #2e2e33; min-height: 33px; }
+:is(#map-source-actions, #animation-source-actions) button:hover { background: #414149; }
 #map-companions { margin-top: 18px; }
 #map-companions summary { cursor: pointer; font-size: 12px; font-weight: 500; color: #b3b3bc; margin: 0 0 6px; }
 #map-file-list { max-height: 200px; overflow-y: auto; scrollbar-width: thin; }
@@ -195,19 +211,20 @@
 #mask-routing p { margin: 8px 0 0; color: #a9a9b1; font-size: 11px; }
 
 #map-directory { margin-top: 12px; }
-#map-dir-bar { display: flex; align-items: center; gap: 7px; padding: 6px; border: 1px solid #38383e; border-radius: 6px; background: #212125; }
-#map-dir-up { width: 26px; height: 26px; flex: none; border-radius: 4px; }
-#map-dir-up:enabled:hover { background: #39393e; }
-#map-dir-up svg { transform: rotate(-90deg); width: 13px; height: 13px; }
-#map-dir-path { font-size: 12px; overflow-wrap: anywhere; line-height: 1.45; }
-#map-dir-list { max-height: min(320px, 38dvh); overflow-y: auto; margin: 5px 0 0; scrollbar-width: thin; }
-#map-dir-list button {
+:is(#map-dir-bar, #animation-dir-bar) { display: flex; align-items: center; gap: 7px; padding: 6px; border: 1px solid #38383e; border-radius: 6px; background: #212125; }
+:is(#map-dir-up, #animation-dir-up) { width: 26px; height: 26px; flex: none; border-radius: 4px; }
+:is(#map-dir-up, #animation-dir-up):enabled:hover { background: #39393e; }
+:is(#map-dir-up, #animation-dir-up) svg { transform: rotate(-90deg); width: 13px; height: 13px; }
+:is(#map-dir-path, #animation-dir-path) { font-size: 12px; overflow-wrap: anywhere; line-height: 1.45; }
+:is(#map-dir-list, #animation-dir-list) { max-height: min(320px, 38dvh); overflow-y: auto; margin: 5px 0 0; scrollbar-width: thin; }
+#animation-dir-list label,
+:is(#map-dir-list, #animation-dir-list) button {
   justify-content: flex-start; width: 100%; gap: 9px; min-height: 32px; padding: 5px 8px;
   text-align: left; border-radius: 4px;
 }
-#map-dir-list button:hover { background: #303036; }
-#map-dir-list span { overflow-wrap: anywhere; min-width: 0; }
-#map-dir-list svg { color: #acacb6; width: 15px; height: 15px; }
+#animation-dir-list label:hover, :is(#map-dir-list, #animation-dir-list) button:hover { background: #303036; }
+:is(#map-dir-list, #animation-dir-list) span { overflow-wrap: anywhere; min-width: 0; }
+:is(#map-dir-list, #animation-dir-list) svg { color: #acacb6; width: 15px; height: 15px; }
 #map-dir-list [data-file-name] > :first-child {
   flex: 0 0 36px; width: 36px; height: 36px; object-fit: contain; border-radius: 4px;
 }
@@ -215,7 +232,13 @@
 #map-dir-list img { background: #111115; }
 #map-dir-list [data-dir-name] svg:first-child { color: #86c4f1; }
 #map-dir-list [data-dir-name] svg:last-child { margin-left: auto; width: 12px; height: 12px; }
-#map-dir-status { color: #b8b8c1; font-size: 12px; margin: 8px 0; }
-#map-dir-status:empty { display: none; }
-#map-dir-grant, #map-dir-more { background: #2e2e35; padding: 4px 9px; border-radius: 5px; margin: 3px 0; }
-#map-source-actions { padding-top: 12px; border-top: 1px solid #33333a; }
+:is(#map-dir-status, #animation-dir-status) { color: #b8b8c1; font-size: 12px; margin: 8px 0; }
+:is(#map-dir-status, #animation-dir-status):empty { display: none; }
+:is(#map-dir-grant, #animation-dir-grant), :is(#map-dir-more, #animation-dir-more) { background: #2e2e35; padding: 4px 9px; border-radius: 5px; margin: 3px 0; }
+:is(#map-source-actions, #animation-source-actions) { padding-top: 12px; border-top: 1px solid #33333a; }
+
+#animation-dir-bar { margin-top: 12px; }
+#animation-dir-list label { display: flex; align-items: center; cursor: pointer; }
+#animation-dir-list label input { flex: none; accent-color: #8bb4e0; }
+#animation-dir-list button svg:last-child { margin-left: auto; }
+#animation-source-actions button:disabled { opacity: .45; cursor: default; }

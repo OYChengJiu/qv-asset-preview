@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#1b1b1c" />
     <title>QV素材预览</title>
-    <link rel="icon" href="./qv_icon_v13.png" type="image/png" />
+    <link rel="icon" href="./qv_icon.png" type="image/png" />
   </head>
   <body>
     <main id="stage" data-surface="none" data-layout="model" aria-label="资产预览区">
@@ -25,6 +25,13 @@
       </div>
       <section id="package-pane" aria-label="Unity 资源包内容" hidden></section>
       <div id="picture" hidden><img id="preview-image" alt="材质或贴图预览" draggable="false" /></div>
+      <section id="audio-pane" aria-label="音频预览" hidden>
+        <div class="audio-player">
+          <span id="audio-detail"></span>
+          <h2 id="audio-name"></h2>
+          <audio id="preview-audio" controls preload="metadata" aria-label="音频播放器"></audio>
+        </div>
+      </section>
       <button id="fullscreen" class="round fullscreen" aria-label="全屏预览" title="全屏预览">
         <i data-i="expand"></i>
       </button>
@@ -81,6 +88,7 @@
           <div class="maps-tabs" role="tablist" aria-label="检查器选项">
             <button id="maps-title" type="button" role="tab" aria-controls="maps-material-panel" aria-selected="true">材质检查器</button>
             <button id="morph-tab" type="button" role="tab" aria-controls="morph-panel" aria-selected="false" tabindex="-1">形态键</button>
+            <button id="animation-tab" type="button" role="tab" aria-controls="animation-panel" aria-selected="false" tabindex="-1">动画</button>
             <button id="lighting-tab" type="button" role="tab" aria-controls="lighting-panel" aria-selected="false" tabindex="-1">渲染</button>
           </div>
           <button id="maps-close" type="button" aria-label="收起检查器" title="收起检查器"><i data-i="chevron"></i></button>
@@ -152,8 +160,32 @@
           </div>
         </div>
         <div id="morph-panel" role="tabpanel" aria-labelledby="morph-tab" hidden></div>
+        <div id="animation-panel" role="tabpanel" aria-labelledby="animation-tab" hidden>
+          <div class="animation-actions"><button id="animation-add" type="button">添加动画</button></div>
+          <input id="animation-files" type="file" accept=".fbx" multiple hidden />
+          <p id="animation-import-status" class="inspector-empty" role="status" hidden></p>
+          <div id="animation-clips"></div>
+        </div>
         <div id="lighting-panel" role="tabpanel" aria-labelledby="lighting-tab" hidden></div>
       </aside>
+      <dialog id="animation-source" aria-labelledby="animation-source-title">
+        <div class="maps-heading">
+          <h2 id="animation-source-title">选择 NAS 动画</h2>
+          <form method="dialog"><button type="submit" aria-label="关闭动画选择器"><i data-i="close"></i></button></form>
+        </div>
+        <div id="animation-dir-bar">
+          <button id="animation-dir-up" type="button" aria-label="返回上级" disabled><i data-i="chevron"></i></button>
+          <span id="animation-dir-path"></span>
+        </div>
+        <div id="animation-dir-list" aria-label="NAS 目录内容"></div>
+        <p id="animation-dir-status" role="status"></p>
+        <button id="animation-dir-grant" type="button" hidden>授权当前目录</button>
+        <button id="animation-dir-more" type="button" hidden>查看更多</button>
+        <div id="animation-source-actions">
+          <button id="animation-from-local" type="button">从本机选择</button>
+          <button id="animation-confirm" type="button" disabled>添加所选动画</button>
+        </div>
+      </dialog>
       <dialog id="map-source" aria-labelledby="map-source-title">
         <div class="maps-heading">
           <h2 id="map-source-title">指定贴图</h2>
@@ -221,6 +253,9 @@
           <dt>第一人称导航</dt><dd>拖动环顾，按 W/A/S/D 或方向键移动，Shift 加速，滚轮调节移动速度。按 F 聚焦，空格重置视角。</dd>
           <dt>聚焦与复位</dt><dd>点选模型上的形状，按 F 聚焦。按空格恢复初始构图。</dd>
           <dt>Unity 资源包</dt><dd>打开 .unitypackage 可按目录浏览资源，或输入名称、扩展名和路径搜索整个包。</dd>
+          <dt>三维模型</dt><dd>FBX、OBJ、GLB、glTF、3DM、3DS、3MF、AMF、STL、STEP（含 STP）。</dd>
+          <dt>图像</dt><dd>PNG、JPEG、BMP、WebP、AVIF、GIF、TGA、DDS、PSD、HDR、EXR。</dd>
+          <dt>音频</dt><dd>WAV、OGG、MP3、FLAC、MIDI（含 MID）。</dd>
           <dt>场景查看器</dt><dd>底部开关可打开通道栏。悬停通道可在左半边对比，点击可应用到整个视图。点击 ⓘ 查看场景信息。</dd>
         </dl>
         <details id="preview-tools"><summary>预览工具</summary>
@@ -266,7 +301,7 @@
         <button id="grant-textures" hidden>选择并授权贴图目录</button>
         </details>
         <p id="notes" hidden></p>
-        <footer>QV素材预览 · 0.1.66（v32）</footer>
+        <footer id="app-version">QV素材预览</footer>
       </dialog>
 
       <div id="stage-message" class="message" hidden>

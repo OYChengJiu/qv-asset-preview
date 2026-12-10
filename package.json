@@ -1,6 +1,6 @@
 {
   "name": "prism-fnos-preview",
-  "version": "0.1.66",
+  "version": "0.1.76",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,10 +11,16 @@
   "dependencies": {
     "@babylonjs/core": "9.38.1",
     "@babylonjs/loaders": "9.38.1",
+    "@tonejs/midi": "2.0.28",
     "@trimjs/web-app": "0.7.0",
     "7z-wasm": "1.2.0",
+    "ag-psd": "34.2.4",
     "assimpjs": "0.0.10",
-    "jsfive": "0.4.2"
+    "jsfive": "0.4.2",
+    "occt-import-js": "0.0.23",
+    "rhino3dm": "8.35.0",
+    "texture2ddecoder-wasm": "1.2.6",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "vite": "8.4.1"

@@ -1,6 +1,7 @@
 import { featherGradient, featherRadius } from './inspection-feather.js';
 import { byte, channelSurface, clamped, describe, gamma, readTexture } from '../../shared/texture-inspection.js';
 
+// 按网格和材质整理可查看的 UV 分组。
 function groupsFor(entries) {
   const byMaterial = new Map(),
     meshes = [];
@@ -24,6 +25,7 @@ function groupsFor(entries) {
   return { materials: [...byMaterial.values()], meshes };
 }
 
+// 整理绘制 UV 线框所需的几何数据。
 function wireGeometry(parts, set) {
   const layout = new Path2D(),
     pieces = [];
@@ -39,6 +41,7 @@ function wireGeometry(parts, set) {
       ? Math.min(start + sub.indexCount, indices.length)
       : Math.min(start + sub.verticesCount, Math.floor(uv.length / 2));
     const offset = (i) => 2 * (indexed ? indices[i] : i);
+    // 在画布路径中描出一个 UV 三角形。
     function triangle(i, j, k) {
       const a = offset(i),
         b = offset(j),
@@ -63,6 +66,7 @@ function wireGeometry(parts, set) {
   return { path: layout, pieces, count };
 }
 
+// 获取无需采样贴图的通道颜色。
 function constantColor(desc) {
   const rgb = desc.rgb
     ? desc.rgb.map((c) => byte(gamma(c)))
@@ -72,6 +76,7 @@ function constantColor(desc) {
   return 'rgb(' + rgb.join(',') + ')';
 }
 
+// 管理 UV 检查画布及缩放和通道状态。
 export function createUVView({ canvas, select, status, getViewer = () => null }) {
   const ctx = canvas.getContext('2d');
   let comparisonLayer;
@@ -90,24 +95,29 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     frame = 0,
     disposed = false;
 
+  // 安排下一帧重新绘制 UV 视图。
   function schedule() {
     if (!frame && !disposed) frame = requestAnimationFrame(draw);
   }
+  // 把 UV 区域缩放到画布可视范围。
   function fit() {
     factor = 1;
     panX = panY = 0;
     schedule();
   }
+  // 切换当前要绘制的 UV 分组。
   function selectGroup() {
     group = groups[Number(select.value)] || null;
     wires = new Map();
     surfaces = new Map();
     textures = new Map();
   }
+  // 响应面板上的分组选择。
   function choose() {
     selectGroup();
     fit();
   }
+  // 设置当前可用于绘制 UV 的网格。
   function setMeshes(entries = [], preserveView = false) {
     const previous = preserveView ? select.selectedIndex : 0;
     const { materials, meshes } = groupsFor(entries);
@@ -135,6 +145,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     else choose();
   }
 
+  // 获取当前通道对应的贴图画面。
   function imageFor(activeMode, desc, displayedSize) {
     const { texture } = desc;
     const storage = texture.getInternalTexture() || texture;
@@ -166,8 +177,9 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     return result;
   }
 
+  // 为网格计算检查视图使用的颜色。
   function meshColor(id) {
-    // Match the ID palette used by the 3D shape inspector.
+    // 沿用三维形状检查视图的编号配色。
     const rgb = [0.01, 0.6767, 0.3433].map((offset) => {
       const band = Math.abs(((id * 0.618034 + offset) % 1) * 6 - 3) - 1;
       return byte(0.28 + 0.66 * clamped(band));
@@ -175,6 +187,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     return 'rgb(' + rgb.join(',') + ')';
   }
 
+  // 绘制指定通道的 UV 内容。
   function paint(ctx, activeMode, edge, width, box) {
     const desc = describe(group.mat, activeMode, getViewer());
     const texture = desc.texture;
@@ -220,14 +233,14 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     ctx.strokeStyle = activeMode === 'uv' ? '#70b9ac' : '#424749';
     ctx.strokeRect(0, 0, 1, 1);
     if (wire.count) {
-      // Babylon samples map UVs at mat4 * vec4(u,v,1,0), including KHR_texture_transform.
+      // Babylon 以 mat4 × vec4(u,v,1,0) 变换 UV，其中包含 KHR_texture_transform。
       const m = texture?.getTextureMatrix?.().m;
       let geometry = wire.path;
       if (m && !(m[0] === 1 && m[1] === 0 && m[4] === 0 && m[5] === 1 && m[8] === 0 && m[9] === 0)) {
         geometry = new Path2D();
         geometry.addPath(wire.path, new DOMMatrix([m[0], m[1], m[4], m[5], m[8], m[9]]));
       }
-      // A dense UV overlay should still leave the channel colors readable at thumbnail size.
+      // 即使缩成缩略图，密集的 UV 线框也应让底下的通道颜色保持可辨。
       if (!desc.wireOnly) ctx.globalAlpha = Math.min(1, size / (8 * Math.sqrt(wire.count)));
       ctx.lineWidth = (desc.wireOnly ? 0.85 : 1.4) / size;
       ctx.strokeStyle = desc.wireOnly ? '#eef0ee' : 'rgba(20,23,25,.63)';
@@ -242,6 +255,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     return message;
   }
 
+  // 把当前通道或对比结果绘制到画布。
   function draw() {
     frame = 0;
     const w = canvas.clientWidth,
@@ -275,8 +289,8 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
       layer.clearRect(0, 0, layerWidth, h);
       const left = paint(layer, hover, 0, layerWidth, box);
       const right = paint(ctx, mode, 0, w, box);
-      // Weight both complete channel drawings, including their individual UV
-      // transforms and crisp wire overlays. Add the premultiplied samples 1:1.
+      // 对两个完整的通道画面加权，分别保留各自的 UV 变换与清晰线框。
+      // 将预乘后的采样结果按一比一相加。
       for (const [target, reverse] of [[ctx, false], [layer, true]]) {
         target.save();
         target.globalCompositeOperation = 'destination-in';
@@ -294,6 +308,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
     status.textContent = message;
   }
 
+  // 围绕指针位置调整 UV 缩放。
   function zoom(delta, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
     const next = Math.min(48, Math.max(0.12, factor * delta));
     const ratio = next / factor;
@@ -348,6 +363,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
   canvas.addEventListener('dblclick', fit, opts);
   const observer = new ResizeObserver(schedule);
   observer.observe(canvas);
+  // 淘汰当前画面用不到的通道图缓存。
   function keepVisibleTextures() {
     const visible = [mode, hover].filter(Boolean);
     const needed = new Set(visible.map((key) => {
@@ -359,6 +375,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
   }
   return {
     setMeshes,
+    // 刷新材质贴图并保留当前取景。
     refreshMaterialMaps(materialId) {
       if (materialId != null && String(group?.mat?.uniqueId) !== String(materialId)) {
         const index = groups.findIndex((item) => item.mat && String(item.mat.uniqueId) === String(materialId));
@@ -371,6 +388,7 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
       keepVisibleTextures();
       schedule();
     },
+    // 改变 UV 预览的采样画质。
     setHDTextures(on) {
       if (hdTextures === Boolean(on)) return;
       hdTextures = Boolean(on);
@@ -378,16 +396,18 @@ export function createUVView({ canvas, select, status, getViewer = () => null })
       textures.clear();
       schedule();
     },
+    // 切换选中通道与临时对比通道。
     setModes(committed, hovered = null) {
       mode = committed;
       hover = hovered;
-      // Keep only the one or two channel surfaces visible in a 4K comparison.
+      // 在 4K 对比视图中只保留当前可见的一到两个通道画面。
       keepVisibleTextures();
       schedule();
     },
     fit,
     zoom,
     resize: schedule,
+    // 释放 UV 预览资源。
     dispose() {
       disposed = true;
       events.abort();

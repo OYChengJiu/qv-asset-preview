@@ -4,7 +4,9 @@ import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 
 // Unity 的透明度通道存的是光滑度。直接在着色器里读原图，透明像素的红色通道仍保留金属度。
 class UnitySmoothness extends MaterialPluginBase {
+  // 登记读取 FBX 金属度和光滑度的材质插件。
   constructor(material) { super(material, 'UnitySmoothness', 180, {}, true, true); }
+  // 提供贴图通道解码所需的着色器代码。
   getCustomCode(stage) {
     return stage === 'fragment' ? {
       CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS:
@@ -24,6 +26,7 @@ const channels = new Map([
 ]);
 const channelLabel = { albedoTexture: '基础色', bumpTexture: '法线', ambientTexture: 'AO', metallicTexture: '金属度与光滑度' };
 
+// 按材质和通道筛选候选贴图。
 function candidates(primary, materialName, entries) {
   const prefix = stem(primary.name) + '_' + normalize(materialName) + '_';
   const dir = parentOf(primary), textures = dir ? dir + '/textures' : 'textures';
@@ -41,6 +44,7 @@ function candidates(primary, materialName, entries) {
   return result;
 }
 
+// 把匹配到的配套贴图绑定到导入材质。
 export async function bindFbxMaps(asset, primary, entries, warnings, signal) {
   if (!/\.fbx$/i.test(primary.name)) return;
   const scene = asset.scene;

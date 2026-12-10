@@ -19,11 +19,12 @@ const channels = [
   ['emissive', /(?:emissive|emission)$/i],
 ];
 
+// 从文件名拆分材质名称和贴图通道。
 function textureParts(file) {
   const full = stemOf(file);
   const variant = full.match(/[ _.-]+(\d+k|1\d{3}|v\d+)$/i);
   const stem = variant ? full.slice(0, variant.index) : full;
-  // Check longer packed-map names before suffixes such as "metallic".
+  // 先匹配打包贴图的长名称，再匹配 metallic 等短后缀。
   for (const [channel, pattern] of channels) {
     const match = pattern.exec(stem);
     if (!match) continue;
@@ -34,6 +35,7 @@ function textureParts(file) {
   return null;
 }
 
+// 按命名规则将散贴图归组。
 export function findTextureSets(files) {
   const sets = new Map();
   for (const file of files) {
@@ -47,7 +49,7 @@ export function findTextureSets(files) {
       key, name: [name, part.variant].filter(Boolean).join(' '), maps: {}, dir, prefix: part.prefix,
     });
     const maps = sets.get(key).maps;
-    // Prefer PBR base color over legacy diffuse when both were exported.
+    // 同时导出两种颜色贴图时，优先使用 PBR 底色贴图。
     if (!maps[part.channel] || (part.channel === 'baseColor' && /base[ _.-]?colou?r/i.test(file.name))) {
       maps[part.channel] = file;
     }
@@ -55,6 +57,7 @@ export function findTextureSets(files) {
   return [...sets.values()];
 }
 
+// 识别 Substance 材质及其可用预览。
 export async function inspectSubstance(file, files = []) {
   const stem = normalize(stemOf(file));
   const dir = parentOf(file);
@@ -80,8 +83,9 @@ export async function inspectSubstance(file, files = []) {
   const format = file.name.toLowerCase().endsWith('.spsm') ? 'SPSM' : 'SBSAR';
   const guide = format === 'SPSM'
     ? '可在 Painter 中应用智能材质并导出贴图。'
-    : '可使用随附的 bake_sbsar_v01.ps1 或 Substance Player 导出贴图。';
+    : '可使用随附的 bake_sbsar.ps1 或 Substance Player 导出贴图。';
   const message = preview ? '文件内嵌预览图' : textureSet ? '已匹配同名 PBR 贴图。' :
     (detail || '文件中未找到可读取的预览图。') + guide + '也可一并打开同目录的“文件名_preview.png”。';
   return {preview, source: preview ? 'embedded' : null, textureSet, message};
 }
+

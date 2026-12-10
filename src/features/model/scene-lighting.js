@@ -9,6 +9,7 @@ import { defaultLighting, environmentNames } from './lighting-defaults.js';
 const limits = { exposure: 5, ambientIntensity: 10, directIntensity: 10, horizontal: 360, vertical: 360 };
 const radians = Math.PI / 180;
 
+// 管理渲染场景的灯光和环境贴图。
 export function createSceneLighting(scene, studio, reportEnvironment = () => {}) {
   const direct = new DirectionalLight('柔光箱', new Vector3(0, -1, 0), scene);
   const ambient = new HemisphericLight('天光', new Vector3(-.2, 1, .4), scene);
@@ -20,9 +21,11 @@ export function createSceneLighting(scene, studio, reportEnvironment = () => {})
 
   const environments = new Map([['studio', studio], ['none', null]]);
   let displayed = 'studio';
+  // 加载环境贴图并应对连续切换。
   function selectEnvironment(key) {
     if (!Object.hasOwn(environmentNames, key)) return;
     state.environment = key;
+    // 更新渲染器中的灯光显示参数。
     function display(texture) {
       if (scene.isDisposed || state.environment !== key) return;
       scene.environmentTexture = texture;
@@ -34,10 +37,11 @@ export function createSceneLighting(scene, studio, reportEnvironment = () => {})
     if (key === 'none' || key === 'studio' || cached?.isReady()) return display(cached);
     reportEnvironment({ key, loading: true });
     if (cached) return;
-    const url = new URL(key + '_v30.env', studio.url).href;
+    const url = new URL(key + '.env', studio.url).href;
     const texture = new CubeTexture(url, scene, {
       prefiltered: true,
       onLoad: () => display(texture),
+      // 处理环境资源加载失败。
       onError() {
         if (scene.isDisposed) return;
         environments.delete(key);
@@ -51,6 +55,7 @@ export function createSceneLighting(scene, studio, reportEnvironment = () => {})
     environments.set(key, texture);
   }
 
+  // 应用整组灯光设置。
   function setLighting(patch) {
     if (patch.environment !== undefined) selectEnvironment(patch.environment);
     if (patch.toneMapping === 'linear' || patch.toneMapping === 'aces') {
@@ -85,10 +90,12 @@ export function createSceneLighting(scene, studio, reportEnvironment = () => {})
     setLighting,
     // 旧版快捷键使用相对影棚的偏转角和整组灯色预设。
     setExposure(exposure) { setLighting({ exposure }); },
+    // 按旧版快捷操作更新灯光方向。
     setLightRotation(offset) {
       if (!Number.isFinite(offset)) return;
       setLighting({ horizontal: ((defaultLighting.horizontal + offset) % 360 + 360) % 360 });
     },
+    // 切换当前场景的环境预设。
     setEnvironment(mode) {
       if (mode !== 'studio' && Object.hasOwn(environmentNames, mode)) return setLighting({ environment: mode });
       const { ambientColor, ambientIntensity, directColor, directIntensity } = defaultLighting;

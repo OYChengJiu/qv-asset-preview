@@ -5,6 +5,7 @@ export const gamma = (linear) => (linear <= 0.0031308 ? 12.92 * linear : 1.055 *
 const linear = (srgb) => (srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4);
 export const byte = (value) => Math.round(clamped(value) * 255);
 
+// 整理贴图的尺寸和采样属性。
 export function describe(material, mode, viewer) {
   if (!material || wireModes.has(mode)) return { wireOnly: true };
   const packed = material.metallicTexture;
@@ -64,13 +65,14 @@ export function describe(material, mode, viewer) {
   }
 }
 
+// 读取检查视图所需的纹理像素。
 export async function readTexture(tex, limit) {
   const [{GetTextureDataAsync}] = await Promise.all([
     import('@babylonjs/core/Misc/textureTools.js'),
     import('@babylonjs/core/Engines/Extensions/engine.readTexture.js'),
   ]);
   const size = tex.getSize();
-  // Keep UV inspection memory independent of a 4K/8K asset's full dimensions.
+  // UV 检查使用的内存无须随 4K 或 8K 原图尺寸增长。
   const lod = tex.getInternalTexture()?.generateMipMaps
     ? Math.max(0, Math.ceil(Math.log2(Math.max(size.width, size.height) / limit)))
     : 0;
@@ -81,8 +83,8 @@ export async function readTexture(tex, limit) {
   return { width, height, data };
 }
 
-// GPU row 0 is V=0. The drawing transform below handles each loader's upload
-// orientation, so the same transform applies to both the wire and the texels.
+// 显卡纹理的第零行对应 V=0。下方绘制变换会处理各加载器的上传方向，
+// 让 UV 线框和贴图像素使用同一套方向变换。
 export function channelSurface(source, desc) {
   const { width, height, data } = source;
   const surface = document.createElement('canvas');
@@ -130,3 +132,4 @@ export function channelSurface(source, desc) {
   ctx.putImageData(img, 0, 0);
   return surface;
 }
+

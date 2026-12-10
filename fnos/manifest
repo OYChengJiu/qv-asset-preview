@@ -1,5 +1,5 @@
 appname=prismstudio
-version=0.1.66
+version=0.1.76
 display_name=QV素材预览
 desc=模型、材质、贴图与 Unity 资源包目录预览。通过飞牛文件管理打开。
 platform=all

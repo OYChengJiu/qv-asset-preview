@@ -3,6 +3,7 @@ import PainterWorker from './painter-preview.worker.js?worker';
 import engineUrl from '7z-wasm/7zz.es6.js?url';
 import wasmUrl from '7z-wasm/7zz.wasm?url';
 
+// 从材质文件读取内嵌预览图。
 export async function readEmbeddedPreview(file) {
   const painter = /\.spsm$/i.test(file.name);
   const magic = new Uint8Array(await file.slice(0,8).arrayBuffer());

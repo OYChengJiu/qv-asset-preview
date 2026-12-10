@@ -1,3 +1,4 @@
+// 在需要时创建三维查看器并连接预览舞台。
 export function createModelPreview(canvas) {
   let viewer;
 

@@ -34,7 +34,7 @@ export function supplementNormals(positions, normals, indices, angle) {
       const key = start < end ? start + '/' + end : end + '/' + start;
       const pair = edges.get(key);
       if (!pair) edges.set(key, [k]);
-      else if (pair.length <= 2) pair.push(k); // Nonmanifold edges are independent.
+      else if (pair.length <= 2) pair.push(k); // 记到第三个面就够了，后面会跳过这条边。
     }
   }
   const parent = Int32Array.from({ length: count }, (_, i) => i);
@@ -48,6 +48,7 @@ export function supplementNormals(positions, normals, indices, angle) {
   const cos = Math.cos((angle * Math.PI) / 180);
   const cut = new Set();
   let sharpened = 0;
+  // 两侧原本就是硬边的地方，保留各自的法线。
   function connect(a, b, sharp) {
     const p = vertex(a) * 3,
       q = vertex(b) * 3;

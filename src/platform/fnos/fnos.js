@@ -4,10 +4,12 @@ const imageMime = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp
   avif: 'image/avif', gif: 'image/gif', bmp: 'image/bmp'};
 const nasSelection = new WeakMap();
 
+// 判断当前是否处在飞牛预览模式。
 export function isFnOS() {
   return location.pathname.startsWith(prefix);
 }
 
+// 拼接飞牛的文件路径。
 function joinedPath(parent, reference, encoded) {
   let name = reference.trim().replace(/^"(.*)"$/, '$1').replaceAll('\\', '/');
   if (encoded) {
@@ -23,7 +25,7 @@ function joinedPath(parent, reference, encoded) {
   return '/' + parts.join('/');
 }
 
-// Texture options in MTL precede the filename. Preserve spaces within its path.
+// MTL 的贴图选项排在文件名之前，解析时要保留路径内部的空格。
 function mapReference(args) {
   let parts = args.trim().split(/\s+/);
   const arity = { '-bm': 1, '-boost': 1, '-clamp': 1, '-imfchan': 1, '-type': 1,
@@ -39,6 +41,7 @@ function mapReference(args) {
   return parts.join(' ');
 }
 
+// 整理需要读取的外部资源引用。
 async function references(file, ext, geometryOnly) {
   if (!['obj', 'gltf', 'mtl'].includes(ext)) return [];
   if (ext === 'gltf') {
@@ -47,13 +50,14 @@ async function references(file, ext, geometryOnly) {
       .map(item => item.uri).filter(uri => typeof uri === 'string' && !uri.startsWith('data:'));
   }
   if (geometryOnly && ext === 'mtl') return [];
-  // OBJ may be large. Inspect it incrementally for the few mtllib lines.
+  // OBJ 可能很大，分块查找少量材质库声明即可。
   const result = new Set();
+  // 从一行 OBJ 或 MTL 文本中提取材质库或贴图路径。
   function line(text) {
     const match = /^\s*(mtllib|map_\w+|bump|norm|disp|decal|refl)\s+(.+)$/i.exec(text.replace(/\s+#.*$/, '').trim());
     if (!match) return;
     if (ext === 'obj' && match[1].toLowerCase() === 'mtllib') {
-      // One statement may include several .mtl names separated by spaces.
+      // 同一条声明可以用空格列出多个 MTL 文件名。
       for (const name of match[2].match(/"[^"]+"|.+?\.mtl(?=\s|$)/gi) || []) result.add(name.trim());
     } else if (ext === 'mtl') {
       const value = mapReference(match[2]);
@@ -73,6 +77,7 @@ async function references(file, ext, geometryOnly) {
   return [...result];
 }
 
+// 向飞牛预览服务发出读取请求。
 function request(endpoint, target, signal, etag, preview) {
   const query = new URLSearchParams({path: target});
   if (preview) query.set('preview', preview);
@@ -82,6 +87,7 @@ function request(endpoint, target, signal, etag, preview) {
 }
 
 export class FnOSFailure extends Error {
+  // 构造带错误代码的飞牛访问异常。
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -90,11 +96,13 @@ export class FnOSFailure extends Error {
 
 const statusCode = {401: 'GATEWAY_IDENTITY', 403: 'ACCESS_DENIED', 404: 'NOT_FOUND', 413: 'TOO_LARGE', 503: 'PLATFORM_API'};
 export const fileGrantCodes = new Set(['PACKAGE_DENIED', 'ACCESS_DENIED', 'AUTH_CANCELLED']);
+// 主文件能打开时，缺贴图之类的提示一起放到预览下面。
 export function fnOSWarning(file) {
   const warning = nasSelection.get(file)?.budget.warnings;
   return warning?.size ? [...warning].join('\n') : '';
 }
 
+// 校验飞牛文件接口的响应状态。
 async function checkFileResponse(response) {
   if (!response.ok) {
     const details = await response.json().catch(() => ({}));
@@ -105,6 +113,7 @@ async function checkFileResponse(response) {
     throw new FnOSFailure('GATEWAY_IDENTITY', '当前飞牛登录状态已失效，请回到飞牛桌面重新登录并打开文件。');
 }
 
+// 以流的形式打开飞牛上的 Unity 资源包。
 export async function openFnOSPackageStream(path, signal) {
   try {
     const response = await request('file', path, signal);
@@ -117,11 +126,13 @@ export async function openFnOSPackageStream(path, signal) {
   }
 }
 
+// 主文件读不到就报错，缺了配套文件还能先看模型。
 async function readAsset(target, budget, required, signal, previous) {
   const timeout = new AbortController();
   const requestSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
   const idleMs = budget.idleMs ?? (required ? 25000 : 8000);
   let timer;
+  // 每收到一块数据就重新计时，大文件一直在传就继续等。
   function onProgress() {
     clearTimeout(timer);
     timer = setTimeout(() => timeout.abort(), idleMs);
@@ -142,6 +153,7 @@ async function readAsset(target, budget, required, signal, previous) {
     }
     let size = 0;
     const body = response.body?.pipeThrough(new TransformStream({
+      // 转发流数据并累计进度。
       transform(chunk, stream) {
         onProgress();
         size += chunk.byteLength;
@@ -171,14 +183,16 @@ async function readAsset(target, budget, required, signal, previous) {
     clearTimeout(timer);
   }
 }
+// 取得预览文件在飞牛中的原始路径。
 export function fnOSFilePath(file) {
   return nasSelection.get(file)?.target || '';
 }
 
-export async function listModelDirectory(file, folder, cursor, signal) {
+// 分页读取模型附近的配套目录。
+export async function listModelDirectory(file, folder, cursor, signal, kind = 'texture') {
   const path = fnOSFilePath(file);
   if (!path) throw new FnOSFailure('PATH', '当前文件没有飞牛目录。');
-  const query = new URLSearchParams({path, folder});
+  const query = new URLSearchParams({path, folder, kind});
   if (cursor) query.set('cursor', cursor);
   const res = await fetch(prefix + 'api/model-directory?' + query, {credentials: 'same-origin', cache: 'no-store', signal});
   const data = await res.json().catch(() => null);
@@ -188,6 +202,12 @@ export async function listModelDirectory(file, folder, cursor, signal) {
   return data;
 }
 
+// 通过飞牛文件接口读取选中的 FBX，复用文件权限检查和分块下载。
+export function readFnOSAnimation(path, signal) {
+  return readAsset(path, {total: 0, lazy: new Map(), warnings: new Set()}, true, signal);
+}
+
+// 从飞牛读取贴图原文件。
 export function readFnOSTexture(path, signal, previous, limit) {
   if (typeof path !== 'string' || !path.startsWith('/') || /[\x00-\x1f\\]/.test(path) ||
       path.slice(1).split('/').some(part => !part || part === '..' || part === '.') ||
@@ -198,7 +218,7 @@ export function readFnOSTexture(path, signal, previous, limit) {
     idleMs: limit ? 8000 : undefined}, true, signal, previous);
 }
 
-// Converted FBX and GLB can disclose additional resource URIs only during rendering.
+// 转换后的 FBX 和 GLB 有时要到渲染时才会提供其他资源地址。
 export async function fetchFnOSDependency(primary, resourceUri, signal) {
   const selection = nasSelection.get(primary);
   if (!selection || !resourceUri) return null;
@@ -215,6 +235,7 @@ export async function fetchFnOSDependency(primary, resourceUri, signal) {
   return budget.lazy.get(resolved);
 }
 
+// 收集当前文件对应的配套资源路径。
 async function companionPaths(path, signal, budget) {
   try {
     const deadline = AbortSignal.timeout(5000);
@@ -231,6 +252,7 @@ async function companionPaths(path, signal, budget) {
   }
 }
 
+// 请求飞牛服务生成贴图缩略图。
 export async function readFnOSTexturePreview(path, edge, signal) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
   try {
@@ -250,6 +272,7 @@ export async function readFnOSTexturePreview(path, edge, signal) {
   }
 }
 
+// 为飞牛模型加载关联贴图。
 export async function loadFnOSModelTextures(primary, signal, progress, showPreview) {
   const selection = nasSelection.get(primary);
   if (!selection || !/\.fbx$/i.test(primary.name)) return [];
@@ -280,11 +303,13 @@ export async function loadFnOSModelTextures(primary, signal, progress, showPrevi
       break;
     }
   }
+  // 哪张高清图没读到，就留着那张的缩略图。
   const fullPaths = new Set(files.map(file => file.webkitRelativePath));
   files.push(...previews.filter(file => !fullPaths.has(file.webkitRelativePath)));
   return files;
 }
 
+// 读取飞牛入口选中的文件及相关素材。
 export async function loadFnOSSelection(path = new URLSearchParams(location.search).get('path'), signal, onFile, geometryOnly = false) {
   if (!isFnOS() || !path) return [];
   const queue = [path], seen = new Set(), files = [];
@@ -318,3 +343,4 @@ export async function loadFnOSSelection(path = new URLSearchParams(location.sear
   }
   return files;
 }
+

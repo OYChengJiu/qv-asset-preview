@@ -2,19 +2,19 @@
   ".url": {
     "prismstudio.main": {
       "title": "QV素材预览",
-      "icon": "images/icon_v13_{0}.png",
+      "icon": "images/icon_{0}.png",
       "type": "iframe",
       "protocol": "",
       "gatewayPrefix": "/app/prismstudio",
       "gatewaySocket": "app.sock",
-      "url": "/app/prismstudio/preview_v32.html",
+      "url": "/app/prismstudio/preview.html",
       "allUsers": true,
       "noDisplay": true,
-      "fileTypes": ["fbx","obj","glb","gltf","sbsar","spsm","png","jpg","jpeg","webp","bmp","avif","gif"]
+      "fileTypes": ["fbx","obj","glb","gltf","sbsar","spsm","png","jpg","jpeg","webp","bmp","avif","gif","3dm","3ds","3mf","amf","stl","step","stp","tga","dds","psd","hdr","exr","wav","ogg","mp3","flac","midi","mid"]
     },
     "prismstudio.unitypackage": {
       "title": "QV素材预览",
-      "icon": "images/icon_v13_{0}.png",
+      "icon": "images/icon_{0}.png",
       "type": "iframe",
       "protocol": "",
       "gatewayPrefix": "/app/prismstudio/unity-package",

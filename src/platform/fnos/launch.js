@@ -1,5 +1,6 @@
 import { grantAccess, readLaunch } from './fnos-auth.js';
 import { fileGrantCodes, isFnOS, loadFnOSSelection } from './fnos.js';
+import { extension, modelFormats } from '../../app/preview-formats.js';
 
 const $ = id => document.getElementById(id);
 const nasHint = {
@@ -16,14 +17,19 @@ const nasHint = {
   AUTH_CANCELLED: '本次授权未完成，可以重新申请或从本机选择文件。',
 };
 
+// 处理从飞牛文件管理发起的预览流程。
 export function createFnOSLaunch({ surface, feedback, note, modelProgress, importFiles, openPackage }) {
   let launch, nasFile, request, revision = 0, lastFailure = '', grantDirectory = false;
+  // 取消当前飞牛文件的读取。
   function cancel() {
     revision++;
     request?.abort();
   }
+  // 从当前飞牛路径提取文件名。
   function filename() { return launch.path?.split('/').pop() || ''; }
+  // 更新当前预览标题。
   function updateTitle() { document.title = (filename() || '飞牛文件') + ' · QV素材预览'; }
+  // 显示文件读取失败及重试入口。
   function showReadFailure(code, message, route = false) {
     modelProgress();
     lastFailure = code;
@@ -44,6 +50,7 @@ export function createFnOSLaunch({ surface, feedback, note, modelProgress, impor
     $('nas-detail').textContent = filename() + '\n' + explanations.join('\n') + '（' + code + '）';
     $('status').textContent = '飞牛文件读取失败';
   }
+  // 读取当前飞牛文件并打开预览。
   async function readCurrent() {
     cancel();
     const id = revision;
@@ -53,7 +60,7 @@ export function createFnOSLaunch({ surface, feedback, note, modelProgress, impor
     $('grant-textures').hidden = true;
     surface('none');
     updateTitle();
-    const openingModel = /\.(fbx|obj|glb|gltf)$/i.test(launch.path);
+    const openingModel = modelFormats.has(extension(launch.path));
     modelProgress(openingModel ? '正在从飞牛读取模型…' : '');
     feedback(openingModel ? '' : '正在从飞牛读取资产…');
     $('status').textContent = '正在读取飞牛文件';
@@ -77,6 +84,7 @@ export function createFnOSLaunch({ surface, feedback, note, modelProgress, impor
       if (request === controller) request = null;
     }
   }
+  // 请求访问授权后重新尝试读取。
   async function requestGrant(directory, route = false) {
     const id = ++revision;
     const textureAction = !$('grant-textures').hidden;
@@ -118,7 +126,9 @@ export function createFnOSLaunch({ surface, feedback, note, modelProgress, impor
 
   return {
     cancel, showReadFailure,
+    // 本机也可能选到同名模型，这里只认飞牛读回来的那份文件。
     isSourceFile(file) { return !!nasFile && file === nasFile; },
+    // 根据飞牛启动参数开始加载。
     start() {
       if (!isFnOS() || !location.search) return false;
       launch = readLaunch();

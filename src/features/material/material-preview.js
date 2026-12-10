@@ -1,5 +1,6 @@
 import { inspectSubstance } from './materials.js';
 
+// 准备材质包的贴图与预览所需资源。
 export async function prepareMaterial(asset) {
   if (asset.set) return { maps: asset.set.maps, preview: null, details: '' };
 

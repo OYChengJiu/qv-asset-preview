@@ -18,7 +18,7 @@ export function createWireComparison(scene, canvas) {
       void main() {
         vec2 uv = vec2((gl_FragCoord.x - region.x) / region.y, gl_FragCoord.y / region.z);
         float t = smoothstep(weights.x, weights.y, gl_FragCoord.x);
-        // The canvas framebuffer contains already-composited, premultiplied pixels.
+        // 画布帧缓冲存放已合成并预乘透明度的像素。
         gl_FragColor = mix(texture2D(solidImage, uv), texture2D(wireImage, uv), mix(t, 1.-t, weights.z));
       }`,
   });
@@ -29,6 +29,7 @@ export function createWireComparison(scene, canvas) {
     combine.effect.setFloat3('region', x, width, height);
     combine.effect.setFloat3('weights', center - radius, center + radius, Number(wireOnLeft));
   });
+  // 将画布中间用于过渡的像素复制到纹理。
   function copy(texture) {
     const previous = gl.getParameter(gl.TEXTURE_BINDING_2D);
     try {
@@ -37,6 +38,7 @@ export function createWireComparison(scene, canvas) {
     } finally { gl.bindTexture(gl.TEXTURE_2D, previous); }
   }
   return {
+    // 绘制并合成线框与实体的对比画面。
     render(leftWire, renderWire) {
       if (!combine.isReady()) return;
       const viewportWidth = engine.getRenderWidth(true);
@@ -70,6 +72,7 @@ export function createWireComparison(scene, canvas) {
         engine.setAlphaMode(alpha);
       }
     },
+    // 释放过渡渲染分配的显卡资源。
     dispose() { solid?.dispose(); wire?.dispose(); combine.dispose(); quad.dispose(); },
   };
 }

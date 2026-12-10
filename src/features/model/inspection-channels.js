@@ -65,7 +65,7 @@ const fragment = {
     #ifdef BUMP
     vec3 prismBumpInfos = vBumpInfos;
     if (prismStrength.z >= 0.0) prismBumpInfos.y = prismStrength.z;
-    // The strength belongs to this material even when its texture is shared.
+    // 即使多个材质共用贴图，通道强度也按材质分别设置。
     #define vBumpInfos prismBumpInfos
     #endif
   `,
@@ -73,13 +73,13 @@ const fragment = {
   '!normalW=normalize\\(mat3\\(normalMatrix\\)\\*normalW\\);': `
     normalW=normalize(mat3(normalMatrix)*normalW);
     if (prismStrength.z > 1.0) {
-      // Scale the tangent component without flipping the original normal's hemisphere.
+      // 缩放切向分量，同时让法线保持在原来的半球内。
       vec3 parallel = prismObjectNormalBase * dot(prismObjectNormalBase, normalW);
       normalW = normalize(parallel + (normalW - parallel) * prismStrength.z);
     } else if (prismStrength.z >= 0.0) {
       normalW = normalize(mix(prismObjectNormalBase, normalW, prismStrength.z));
     }`,
-  // Preserve the other channel after Babylon decodes packed ORM or Unity smoothness.
+  // Babylon 解码打包的 ORM 或 Unity 光滑度时，保留同一贴图中的另一通道。
   '!aoOut=ambientOcclusionBlock\\(': `
     #if defined(PRISM_MASK) && defined(AMBIENT)
     if (prismMapRoute.z >= 0.) ambientOcclusionColorMap = vec3(prismComponent(texture2D(prismMaskMap, prismBaseUV), prismMapRoute.z));
@@ -109,8 +109,8 @@ const fragment = {
     metallicRoughness.g = texture2D(prismRoughMap, PRISM_METALLIC_UV).r * prismRoughScale;
     #endif
   `,
-  // The stock specular/glossiness roughness hook only runs for some combinations of
-  // specular textures. Apply the preview choice just before roughness is finalized.
+  // 引擎默认的高光与光泽度处理仅在部分高光贴图组合下计算粗糙度。
+  // 在粗糙度确定前应用用户选择的预览通道。
   '!microSurface=saturate\\(microSurface\\);': `
     #ifndef METALLICWORKFLOW
     bool prismMappedGloss = false;
@@ -136,7 +136,7 @@ const fragment = {
   CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `
     if (prismSurface.y >= 0.0) alpha = albedoOpacityOut.alpha;
   `,
-  // Save the lit linear result before fog, exposure and tone mapping.
+  // 在应用雾效、曝光和色调映射之前保存线性光照结果。
   CUSTOM_FRAGMENT_BEFORE_FOG: 'vec3 prismRawColor = finalColor.rgb;',
   CUSTOM_FRAGMENT_MAIN_END: `
     float prismWeight = smoothstep(prismCompare.z - prismCompare.w, prismCompare.z + prismCompare.w, gl_FragCoord.x);
@@ -195,7 +195,7 @@ const fragment = {
       }
       if (prismPass == 0) {
         gl_FragColor = prismSample;
-        // Only fragments inside the transition evaluate the second channel.
+        // 只对过渡带内的片元计算第二个通道。
         if (prismWeight <= 0.0 || prismWeight >= 1.0 || prismCompare.x == prismCompare.y) break;
       } else {
         float opacity = mix(gl_FragColor.a, prismSample.a, prismWeight);
@@ -214,6 +214,7 @@ const fragment = {
 
 // 左边临时看悬停通道，右边保留选中通道。两边共用相机、骨骼、UV 变换和材质贴图。
 export class InspectionChannels extends MaterialPluginBase {
+  // 为材质创建通道检查插件。
   constructor(material, state, edit) {
     super(material, 'PrismInspection', 220, { PRISM_METAL_MAP: false, PRISM_ROUGH_MAP: false, PRISM_MASK: false }, true, false);
     this.edit = edit;
@@ -222,6 +223,7 @@ export class InspectionChannels extends MaterialPluginBase {
     this.registerForExtraEvents = true;
     this._enable(true);
   }
+  // 根据实际使用的贴图配置着色器宏。
   prepareDefines(defines) {
     defines.PRISM_METAL_MAP = Boolean(this.edit?.overrides.metallic);
     defines.PRISM_ROUGH_MAP = Boolean(this.edit?.overrides.roughness);
@@ -238,18 +240,23 @@ export class InspectionChannels extends MaterialPluginBase {
       defines.ALPHAFRESNEL = false;
     }
   }
+  // 登记通道检查所需的纹理采样器。
   getSamplers(samplers) { samplers.push('prismMetalMap','prismRoughMap','prismMaskMap'); }
+  // 收集本插件使用的贴图。
   getActiveTextures(textures) {
     for (const tex of [this.edit?.overrides.metallic, this.edit?.overrides.roughness, this.edit?.mask]) {
       if (tex) textures.push(tex);
     }
   }
+  // 登记着色器读取的顶点属性。
   getAttributes(attributes, _scene, mesh) {
     if (mesh.isVerticesDataPresent('uv') && !attributes.includes('uv')) attributes.push('uv');
   }
+  // 声明通道检查着色器的参数布局。
   getUniforms() {
     return { externalUniforms: ['prismCompare', 'prismMesh', 'prismView', 'prismMaskComponent', 'prismMapRoute', 'prismStrength', 'prismSurface', 'prismMaterialFlash'] };
   }
+  // 在绘制子网格前传入通道参数和贴图。
   hardBindForSubMesh(_ubo, scene, engine, subMesh) {
     const effect = subMesh.effect;
     if (!effect) return;
@@ -280,23 +287,28 @@ export class InspectionChannels extends MaterialPluginBase {
     effect.setFloat3('prismMesh', meshIds.get(mesh) ?? 0, +mesh.isVerticesDataPresent('uv'), highlighted);
     if (left === 7 || right === 7) effect.setMatrix('prismView', scene.getViewMatrix());
   }
+  // 生成检查视图使用的着色器片段。
   getCustomCode(stage) { return stage === 'vertex' ? vertex : fragment; }
 }
 
 export class InspectionFloor extends MaterialPluginBase {
+  // 为材质创建透明输出相关插件。
   constructor(material, state) {
     super(material, 'PrismInspectionFloor', 220, {}, true, false);
     this.state = state;
     this.registerForExtraEvents = true;
     this._enable(true);
   }
+  // 声明透明渲染使用的着色器参数。
   getUniforms() { return { externalUniforms: ['prismFloor'] }; }
+  // 在子网格绘制时同步透明渲染参数。
   hardBindForSubMesh(_ubo, _scene, engine, subMesh) {
     const { chosen, hover, passMode } = this.state;
     const width = engine.getRenderWidth(true);
     subMesh.effect?.setFloat4('prismFloor', passMode ?? chosen, passMode ?? hover ?? chosen,
       width / 2, featherRadius(width, 1 / engine.getHardwareScalingLevel()));
   }
+  // 返回透明输出所需的着色器片段。
   getCustomCode(stage) {
     return stage === 'fragment' ? {
       CUSTOM_FRAGMENT_DEFINITIONS: 'uniform vec4 prismFloor;',

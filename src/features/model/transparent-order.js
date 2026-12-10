@@ -5,6 +5,7 @@ import '@babylonjs/core/Engines/Extensions/engine.dynamicBuffer.js';
 const triangleBudget = 100000;
 const animatedVertexBudget = 40000;
 
+// 准备一个透明网格的排序数据。
 function makeBatch(mesh) {
   const geometry = mesh.geometry;
   const [sub] = mesh.subMeshes;
@@ -32,6 +33,7 @@ function makeBatch(mesh) {
   };
 }
 
+// 检测骨骼或形态键是否改变了姿态。
 function poseChanged(mesh, batch) {
   let changed = false;
   if (mesh.skeleton) {
@@ -61,6 +63,7 @@ function poseChanged(mesh, batch) {
   return changed;
 }
 
+// 按视轴深度重排批次内的三角形。
 function sortBatch(mesh, batch, view, engine) {
   // 平移对同一网格内所有三角形的深度影响相同，只比较视轴在模型空间的三个系数。
   const x = view[2], y = view[6], z = view[10];
@@ -92,6 +95,7 @@ function sortBatch(mesh, batch, view, engine) {
   if (different) engine.updateDynamicIndexBuffer(batch.buffer, output);
 }
 
+// 管理场景中需要逐帧排序的透明网格。
 export function createTransparentOrder(scene) {
   const engine = scene.getEngine();
   const worldView = Matrix.Identity();
@@ -107,6 +111,7 @@ export function createTransparentOrder(scene) {
     return (p.x - q.x) * m[2] + (p.y - q.y) * m[6] + (p.z - q.z) * m[10];
   });
 
+  // 还原网格原始索引和绘制顺序。
   function restore(mesh, batch) {
     if (!batch || batch.geometry.getIndexBuffer() !== batch.buffer || batch.geometry.isDisposed()) return;
     if (batch.unindexed && mesh.geometry === batch.geometry) {
@@ -141,11 +146,13 @@ export function createTransparentOrder(scene) {
     }
   });
 
+  // 清空排序数据并还原网格状态。
   function reset() {
     for (const [mesh, batch] of candidates) restore(mesh, batch);
     candidates.clear();
   }
   return {
+    // 根据当前视角刷新透明网格的顺序。
     refresh(meshMaterials) {
       reset();
       let faces = triangleBudget, animated = animatedVertexBudget;
@@ -160,6 +167,7 @@ export function createTransparentOrder(scene) {
       }
     },
     reset,
+    // 撤销排序并释放相关资源。
     dispose() {
       scene.onBeforeDrawPhaseObservable.remove(observer);
       reset();

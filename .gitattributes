@@ -1,0 +1,2 @@
+fnos/cmd/* text eol=lf
+public/engine/*.env binary

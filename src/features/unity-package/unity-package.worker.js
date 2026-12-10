@@ -13,9 +13,11 @@ self.onmessage = async ({ data }) => {
   try {
     let source = data.source
     if (data.type === 'stream') {
-      // Backpressure also applies on browsers without transferable streams.
+      // 即使浏览器无法转移数据流，仍按工作线程的处理速度供给数据。
       source = new ReadableStream({
+        // 初始化工作线程的扫描任务。
         start(controller) { streamController = controller },
+        // 按处理进度向主线程请求下一块数据。
         pull() {
           return new Promise(resolve => {
             acknowledge = resolve

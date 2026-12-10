@@ -1,7 +1,0 @@
-飞牛 Web App SDK · @trimjs/web-app 0.7.0
-此应用通过飞牛官方公开 SDK 调用文件授权界面，SDK 随预览页面离线加载。
-官方接入说明 https://developer.fnnas.com/api/calling/
-个人目录、文件授权 https://developer.fnnas.com/api/authorization/user-access/
-发布版本 https://www.npmjs.com/package/@trimjs/web-app/v/0.7.0
-上游仓库 https://github.com/fygonas-labs/web-app
-npm 发布包未单列 LICENSE 文档或 license 字段。

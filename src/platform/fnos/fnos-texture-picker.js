@@ -3,18 +3,19 @@ import { isFnOS, readFnOSTexture } from './fnos.js';
 
 const app = isFnOS() ? fnOSClient() : null;
 const appName = 'prismstudio';
-const callback = '/app/prismstudio/pick_texture_v32.html';
+const callback = '/app/prismstudio/pick_texture.html';
 const options = {
   directory: false,
   accept: ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp'],
   sidebarGroup: ['myFiles', 'otherShare', 'favorites', 'external', 'remote', 'team', 'storage'],
 };
 
-// Start host discovery before the click. A fresh browser gesture is required to open a web picker.
+// 点击前就开始查找宿主，因为打开网页选择器需要用户刚触发的操作。
 let host = 'pending';
 const ready = app?.ready().then(() => { host = app.isStandaloneWeb ? 'route' : 'bridge'; },
   () => { host = app.isWeb ? 'route' : 'unavailable'; });
 
+// 让等待过程支持主动取消。
 function untilAbort(promise, signal) {
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(signal.reason);
@@ -25,8 +26,10 @@ function untilAbort(promise, signal) {
   });
 }
 
+// 监听飞牛选择器的授权回调。
 function waitForCallback(popup, state, method, signal) {
   return new Promise((resolve, reject) => {
+    // 结算选择结果并移除监听器。
     function finish(operation, value) {
       window.removeEventListener('message', receive);
       signal?.removeEventListener('abort', cancel);
@@ -34,6 +37,7 @@ function waitForCallback(popup, state, method, signal) {
       operation(value);
     }
     const cancel = () => finish(resolve, null);
+    // 处理通过校验的授权消息。
     function receive(event) {
       if (event.source !== popup || event.origin !== location.origin ||
           event.data?.type !== 'prismstudio:texture-result' || typeof event.data.query !== 'string') return;
@@ -55,10 +59,11 @@ function waitForCallback(popup, state, method, signal) {
   });
 }
 
+// 向飞牛请求选择图片或授权指定路径。
 async function requestPath(signal, directoryToAuthorize = null) {
   const method = directoryToAuthorize ? 'authorizeUserFile' : 'pickUserFile';
   const params = directoryToAuthorize ? {path: directoryToAuthorize} : options;
-  // Reserve a window synchronously while the SDK is still discovering a web host.
+  // 在 SDK 查找网页宿主期间，同步预留弹出窗口。
   const popup = app.isWeb && host !== 'bridge' ? window.open('about:blank', '_blank', 'popup,width=920,height=680') : null;
   try {
     await untilAbort(ready, signal);
@@ -95,6 +100,7 @@ async function requestPath(signal, directoryToAuthorize = null) {
   }
 }
 
+// 读取用户从飞牛选择的贴图。
 export async function pickFnOSTexture(signal, readFile = readFnOSTexture) {
   if (signal?.aborted) return null;
   if (!app) throw new Error('请从飞牛文件管理打开预览后选择 NAS 图片。');
@@ -107,8 +113,8 @@ export async function pickFnOSTexture(signal, readFile = readFnOSTexture) {
   }
 }
 
-// The picker always confirms this known directory through the official fnOS UI.
-export async function authorizeTextureDirectory(path, signal) {
+// 通过飞牛官方选择界面确认这个已知目录。
+export async function authorizeFnOSDirectory(path, signal) {
   if (!app || !path || signal.aborted) return false;
   try {
     return Boolean(await requestPath(signal, path));

@@ -1,26 +1,30 @@
-// The grant always goes through the official fnOS UI. For standalone web,
-// keep the original file and random state in this tab across the _self redirect.
+// 授权始终经过飞牛官方界面。独立网页在当前标签页跳转时，
+// 保留原始文件路径和随机状态值以供回调校验。
 import { TrimApp } from '@trimjs/web-app';
+import { supportsPreview } from '../../app/preview-formats.js';
 
 const appName = 'prismstudio';
-const entry = '/app/prismstudio/preview_v32.html';
+const entry = '/app/prismstudio/preview.html';
 const pendingKey = 'prismstudio:v02:pending-grant';
 let sdk;
+// 获取并初始化飞牛桌面客户端。
 export function fnOSClient() {
   if (!sdk) {
     sdk = new TrimApp();
-    // Parsing callback parameters does not require a connected desktop bridge.
+    // 读取回调参数时无须连接桌面桥接。
     sdk.ready().catch(() => {});
   }
   return sdk;
 }
 
+// 解析飞牛传入的文件路径。
 function filePath(path) {
   return typeof path === 'string' && path.startsWith('/') && !/[\x00-\x1f\\]/.test(path) &&
     !path.split('/').some(segment => segment === '..' || segment === '.') &&
-    /\.(?:unitypackage|fbx|obj|glb|gltf|sbsar|spsm|png|jpe?g|webp|avif|gif|bmp)$/i.test(path);
+    supportsPreview(path);
 }
 
+// 读取预览启动时的参数。
 export function readLaunch() {
   const url = new URL(location.href);
   if (!url.pathname.startsWith('/app/prismstudio/')) return null;
@@ -42,20 +46,21 @@ export function readLaunch() {
   return {path: saved.path, valid: true, cancelled: result.status !== 'success'};
 }
 
+// 通过飞牛接口请求文件访问授权。
 export async function grantAccess(path, directory, routeOnly = false) {
   if (!filePath(path)) throw new Error('请选择可预览的文件后申请授权。');
   const app = fnOSClient();
   try { await app.ready(); }
   catch (error) {
-    // A LAN HTTP iframe can have the correct gateway and no desktop bridge.
-    // buildAppAuthUrl works independently of that handshake.
+    // 局域网 HTTP 内嵌页面可能已接入正确网关，但仍没有桌面桥接。
+    // 生成授权地址无须等待该桥接握手。
     if (!app.isWeb) throw error;
     routeOnly = true;
   }
   const method = directory ? 'pickUserFile' : 'authorizeUserFile';
   const params = directory ? {directory: true, sidebarGroup: ['myFiles', 'otherShare', 'favorites']} : {path};
   if (app.isStandaloneWeb || routeOnly) {
-    // getRandomValues is available on LAN HTTP origins, including same-origin frames.
+    // 局域网的 HTTP 页面及其同源内嵌页面均可调用 getRandomValues。
     const state = [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, '0')).join('');
     const url = new URL(await app.buildAppAuthUrl(method, {appName, ...params, state, redirectUri: entry}));
     if (url.origin !== location.origin) throw new Error('请通过同一飞牛桌面的文件管理重新打开当前文件。');
@@ -75,7 +80,9 @@ export async function grantAccess(path, directory, routeOnly = false) {
   }
   if (!reply) return 'cancel';
   if (reply.code !== 0) throw new Error('飞牛授权返回 ' + reply.code + (reply.msg ? ' · ' + reply.msg : ''));
-  // SDK releases return either true or an array of granted paths.
+  // 不同版本的 SDK 会返回 true 或已授权路径数组。
   if (reply.data === true || (Array.isArray(reply.data) && (directory ? reply.data.length > 0 : reply.data.includes(path)))) return 'granted';
   return 'cancel';
 }
+
+

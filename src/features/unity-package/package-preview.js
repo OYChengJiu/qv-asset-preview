@@ -1,5 +1,6 @@
 import { FnOSFailure, openFnOSPackageStream } from '../../platform/fnos/fnos.js';
 
+// 管理 Unity 资源包的扫描与目录预览。
 export function createPackagePreview({ surface, feedback, onNasFailure, onRetry }) {
   const actions = document.getElementById('package-actions');
   const cancel = document.getElementById('cancel-package');
@@ -10,6 +11,7 @@ export function createPackagePreview({ surface, feedback, onNasFailure, onRetry 
   // 手动取消要显示“重试”。切到别的文件时，旧任务则不能再改界面。
   cancel.onclick = () => activeRead?.abort();
   retry.onclick = () => onRetry();
+  // 取消扫描并清理资源包预览。
   function clear() {
     activeRead?.abort();
     activeRead = null;
@@ -17,6 +19,7 @@ export function createPackagePreview({ surface, feedback, onNasFailure, onRetry 
     actions.hidden = true;
   }
 
+  // 启动当前资源包的扫描并展示目录。
   async function show(asset, isCurrent) {
     activeRead?.abort();
     const controller = new AbortController();

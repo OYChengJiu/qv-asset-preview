@@ -1,6 +1,8 @@
 import './morph-panel.css';
 
+// 创建形态键检查面板。
 export function createMorphPanel(panel) {
+  // 根据模型当前的形态键生成分组和滑条。
   function attach(viewer) {
     const groups = viewer.listMorphGroups();
     if (!groups.length) {

@@ -1,5 +1,5 @@
-// Only archive headers, pathnames and folder flags are retained. Asset payloads
-// can be much larger than the browser's memory and never become JS strings.
+// 只保留归档头、路径名和文件夹标记。
+// 资源内容可能超过浏览器内存，因此始终按流处理，避免转换成字符串。
 const MiB = 1024 * 1024
 export const packageLimits = Object.freeze({
   compressed: 4 * 1024 * MiB,
@@ -20,6 +20,7 @@ const decoder = new TextDecoder('utf-8', { fatal: true })
 const headerDecoder = new TextDecoder('utf-8')
 const ascii = new TextDecoder('latin1')
 
+// 将路径字节解码为文本。
 function utf8(bytes) {
   try {
     return decoder.decode(bytes)
@@ -28,12 +29,14 @@ function utf8(bytes) {
   }
 }
 
+// 从归档头中截取指定字段。
 function field(header, start, length) {
   const bytes = header.subarray(start, start + length)
   const end = bytes.indexOf(0)
   return bytes.subarray(0, end < 0 ? bytes.length : end)
 }
 
+// 解析归档头里的数值字段。
 function tarNumber(bytes) {
   if (bytes[0] & 0x80) {
     if (bytes[0] & 0x40) throw invalid('TAR 成员长度不能是负数。')
@@ -49,18 +52,20 @@ function tarNumber(bytes) {
   return parseInt(digits || '0', 8)
 }
 
+// 校验并解析归档条目头。
 function parseHeader(block) {
   let unsigned = 0
   let signed = 0
   for (let i = 0; i < 512; i++) {
+    // 算 TAR 头校验和时，校验和字段的 8 个字节都按空格算。
     const byte = i >= 148 && i < 156 ? 32 : block[i]
     unsigned += byte
     signed += byte > 127 ? byte - 256 : byte
   }
   const expected = tarNumber(block.subarray(148, 156))
   if (expected !== unsigned && expected !== signed) throw invalid('TAR 成员头校验失败，Unity 包可能已损坏。')
-  // A PAX or GNU longname may supersede a fixed, byte-truncated name.
-  // Replacement characters cannot match a Unity GUID member.
+  // PAX 扩展路径或 GNU 长文件名可以覆盖按字节截断的固定长度名称。
+  // 含替换字符的条目名无法匹配 Unity 的 GUID。
   let name = headerDecoder.decode(field(block, 0, 100))
   if (ascii.decode(block.subarray(257, 263)) === 'ustar\0') {
     const prefix = headerDecoder.decode(field(block, 345, 155))
@@ -70,12 +75,14 @@ function parseHeader(block) {
 }
 
 class TarReader {
+  // 为归档流初始化分块读取器。
   constructor(stream) {
     this.reader = stream.getReader()
     this.buffer = new Uint8Array()
     this.offset = 0
     this.total = 0
   }
+  // 当前块读完就取下一块，读到流末尾才返回 false。
   async available() {
     while (this.offset === this.buffer.length) {
       const { value, done } = await this.reader.read()
@@ -87,6 +94,7 @@ class TarReader {
     }
     return true
   }
+  // 消耗指定数量的字节。
   async consume(size, visit) {
     if (size > packageLimits.expanded) throw invalid('单个 TAR 成员超过 16 GiB 清单预览上限。')
     while (size > 0) {
@@ -97,6 +105,7 @@ class TarReader {
       size -= count
     }
   }
+  // 从流中读取指定长度的数据。
   async bytes(size) {
     const result = new Uint8Array(size)
     let offset = 0
@@ -106,9 +115,10 @@ class TarReader {
     })
     return result
   }
+  // 检查归档终止块之后的数据。
   async finish() {
-    // Read through the gzip trailer; truncated streams can fail after the
-    // tar terminator. Tape record padding consists exclusively of zero bytes.
+    // 读取到 gzip 尾部，因为截断错误可能在 tar 结束标记之后才出现。
+    // 磁带记录中的填充字节全部为零。
     while (await this.available()) {
       if (this.buffer.subarray(this.offset).some(byte => byte !== 0)) {
         throw invalid('TAR 结束标记后包含非填充数据。')
@@ -118,6 +128,7 @@ class TarReader {
   }
 }
 
+// 解析归档扩展头的键值记录。
 function paxFields(bytes) {
   const result = Object.create(null)
   let offset = 0
@@ -137,6 +148,7 @@ function paxFields(bytes) {
   return result
 }
 
+// 规范化 Unity 项目内的资源路径。
 function projectPath(bytes) {
   let path
   try {
@@ -152,9 +164,10 @@ function projectPath(bytes) {
   return { path, directory }
 }
 
+// 判断资源元数据是否标记为文件夹。
 async function isFolderMeta(reader, size) {
-  // Unity YAML places folderAsset at the top level. Scan bounded line prefixes
-  // without accumulating long importer data or evaluating any YAML.
+  // Unity 的 YAML 把 folderAsset 放在顶层，只需扫描长度受限的各行前缀。
+  // 这样可以跳过冗长的导入器数据，也无须解释执行 YAML。
   const prefix = new Uint8Array(128)
   let count = 0
   let truncated = false
@@ -189,6 +202,7 @@ async function isFolderMeta(reader, size) {
   return found
 }
 
+// 汇总资源路径并生成浏览器目录。
 function manifest(records, recognized) {
   if (!recognized && records.size === 0) throw invalid('未找到 Unity 导出包的 GUID 目录和 pathname 清单。')
   const warnings = []
@@ -206,8 +220,8 @@ function manifest(records, recognized) {
     if (paths.has(record.path)) duplicates++
     paths.add(record.path)
     entries.push({ path: record.path, directory: !!record.directory, size: record.size ?? null })
-    // Count unique parent paths before handing a manifest to the UI. Walking
-    // up stops at the first known folder because its ancestors are known too.
+    // 交给界面前先统计不重复的上级路径。
+    // 遇到已知目录即可停止向上查找，因为它的上级也已经登记。
     let end = record.directory ? record.path.length : record.path.lastIndexOf('/')
     while (end > 0) {
       const folder = record.path.slice(0, end)
@@ -222,8 +236,8 @@ function manifest(records, recognized) {
   }
   let noAsset = 0
   for (const entry of entries) {
-    // A pathname-only ancestor can be inferred. An actual file with the same
-    // path as a folder remains a separate list item with its original size.
+    // 只有路径名的记录也可以推导出上级目录。
+    // 与文件夹同路径的实际文件保留为独立列表项，并显示原始大小。
     if (entry.size === null && folders.has(entry.path)) entry.directory = true
     if (entry.directory) entry.size = null
     else if (entry.size === null) noAsset++
@@ -234,6 +248,7 @@ function manifest(records, recognized) {
   return { entries, warnings }
 }
 
+// 遍历解压后的归档条目。
 async function readTar(reader) {
   const records = new Map()
   const globalPax = Object.create(null)
@@ -250,7 +265,7 @@ async function readTar(reader) {
         throw invalid('TAR 结束标记不完整。')
       }
       await reader.finish()
-      // A genuinely empty tar is also a valid empty selection for the viewer.
+      // 若 tar 中确实没有条目，查看器可正常显示空列表。
       const result = manifest(records, recognized || members === 0)
       if (singleEndBlock) result.warnings.push('TAR 仅包含一个结束块，已读取至压缩流末尾。')
       return result
@@ -258,7 +273,7 @@ async function readTar(reader) {
     if (++members > packageLimits.members) throw invalid('包中 TAR 成员超过 50 万个。')
     const { name, size: rawSize, type } = parseHeader(header)
     let size = rawSize
-    if ([120, 103, 76, 75].includes(type)) { // PAX local/global, GNU long name/link
+    if ([120, 103, 76, 75].includes(type)) { // PAX 局部或全局扩展头，以及 GNU 长名称或长链接。
       if (size > packageLimits.extendedHeader) throw invalid('TAR 扩展头超过 1 MiB。')
       const content = await reader.bytes(size)
       if (type === 120) Object.assign(nextPax, paxFields(content))
@@ -310,6 +325,7 @@ async function readTar(reader) {
   throw invalid('TAR 目录缺少结束标记，Unity 包可能未下载完整。')
 }
 
+// 解压并扫描 Unity 资源包。
 export async function scanUnityPackage(fileOrStream) {
   if (typeof DecompressionStream !== 'function') throw invalid('此浏览器不支持流式 Gzip 解压，请更新浏览器。')
   let compressed = 0
@@ -317,6 +333,7 @@ export async function scanUnityPackage(fileOrStream) {
   if (!source) throw invalid('无法读取 Unity 包。')
   if (fileOrStream.size > packageLimits.compressed) throw invalid('Unity 包超过 4 GiB 压缩大小上限。')
   const bounded = source.pipeThrough(new TransformStream({
+    // 响应流可能没有文件大小，解压前边读边算压缩包有多大。
     transform(chunk, controller) {
       if (!(chunk instanceof Uint8Array)) throw invalid('Unity 包的数据流不是二进制数据。')
       compressed += chunk.length

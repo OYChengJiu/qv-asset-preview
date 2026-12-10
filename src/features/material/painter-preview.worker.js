@@ -1,5 +1,6 @@
 import { File as HdfFile } from 'jsfive';
 
+// 定位 Painter 预设内嵌的预览图。
 function readPreview(bytes) {
   const view = new DataView(bytes.buffer);
   const decoder = new TextDecoder('utf-16be');
@@ -22,7 +23,7 @@ function readPreview(bytes) {
       if (type) return new Blob([img], {type});
     }
     if (key === 'custom-preview' && view.getUint32(value) === 70 && view.getUint32(value+5) === 1) {
-      // Qt stores a serialized QImage as PNG chunks with no outer byte length.
+      // Qt 将 QImage 序列化为一组 PNG 数据块，外层没有记录字节数。
       const start = value+9;
       if (String.fromCharCode(...bytes.subarray(start,start+8)) !== '\x89PNG\r\n\x1a\n') continue;
       for (let i = start+8; i+12 <= bytes.length;) {
@@ -39,8 +40,8 @@ function readPreview(bytes) {
   return null;
 }
 
-// Painter also embeds previews for component resources. Only this top-level
-// preset metadata describes the complete smart material.
+// Painter 也会内嵌各组成资源的预览。
+// 只有这一层的预设元数据才描述完整的智能材质。
 self.onmessage = async ({data: file}) => {
   try {
     const hdf = new HdfFile(await file.arrayBuffer(), file.name);

@@ -1,6 +1,7 @@
 import { Geometry } from '@babylonjs/core/Meshes/geometry.js';
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh.js';
 
+// 按拆分后的顶点索引扩展顶点属性。
 function expand(values, indices, size) {
   const out = new Float32Array(indices.length * size);
   for (let c = 0; c < indices.length; c++) {
@@ -9,6 +10,7 @@ function expand(values, indices, size) {
   return out;
 }
 
+// 按新法线重新正交化切线。
 function retangent(t, oldNormals, newNormals) {
   const result = Float32Array.from(t);
   for (let p = 0, q = 0; p < newNormals.length; p += 3, q += 4) {
@@ -22,7 +24,7 @@ function retangent(t, oldNormals, newNormals) {
       w = t[q + 2] - dot * z;
     let len = Math.hypot(u, v, w);
     if (len < 1e-8) {
-      // The old tangent can point along the new normal. Use its old bitangent as a reference.
+      // 旧切线可能与新法线平行，此时参照旧副切线重建切线。
       const bx = oldNormals[p + 1] * t[q + 2] - oldNormals[p + 2] * t[q + 1];
       const by = oldNormals[p + 2] * t[q] - oldNormals[p] * t[q + 2];
       const bz = oldNormals[p] * t[q + 1] - oldNormals[p + 1] * t[q];
@@ -52,6 +54,7 @@ function retangent(t, oldNormals, newNormals) {
   return result;
 }
 
+// 建立指定锐边角度对应的临时网格。
 function alternate(record, result) {
   if (!result.values) return null;
   const { source, mesh } = record;
@@ -83,13 +86,14 @@ function alternate(record, result) {
   }
 }
 
+// 在原始网格与锐边预览之间切换。
 function activate(record, geometry, split = false) {
   const { mesh, source, ranges } = record;
   if (!geometry && !record.override) return;
   const old = record.override;
   mesh.isUnIndexed = record.unindexed;
   (geometry || source).applyToMesh(mesh);
-  // Index ranges and draw order remain identical. A split only changes the vertex ranges.
+  // 索引范围和绘制顺序保持一致，拆点只改变顶点范围。
   mesh.releaseSubMeshes();
   for (const sub of ranges) {
     SubMesh.AddToMesh(
@@ -143,6 +147,7 @@ export function createEdgePreview(meshes, signal) {
     { once: true }
   );
 
+  // 更新锐边角度并应用最新计算结果。
   async function set(value) {
     job?.abort();
     signal.throwIfAborted();

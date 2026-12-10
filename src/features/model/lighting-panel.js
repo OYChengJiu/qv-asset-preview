@@ -10,6 +10,7 @@ const sliders = [
 ];
 const id = key => 'lighting-' + key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
 
+// 生成一个灯光参数的滑条行。
 function sliderRow([key, label, max, color]) {
   const angle = max === 360;
   const limits = `min="0" max="${max}" step="${angle ? 1 : 0.01}"`;
@@ -26,6 +27,7 @@ function sliderRow([key, label, max, color]) {
   </div>`;
 }
 
+// 管理灯光面板的输入与状态同步。
 export function createLightingPanel(panel, onChange) {
   panel.innerHTML = `<details open>
     <summary class="maps-section-title">灯光</summary>
@@ -65,6 +67,7 @@ export function createLightingPanel(panel, onChange) {
     const number = panel.querySelector('#' + id(key));
     const range = panel.querySelector('#' + id(key) + '-range');
     let initial;
+    // 将已确认的灯光参数显示在控件中。
     function display() {
       range.style.setProperty('--strength-fill', 100 * range.valueAsNumber / max + '%');
       if (max === 360) range.setAttribute('aria-valuetext', range.value + '°');
@@ -76,6 +79,7 @@ export function createLightingPanel(panel, onChange) {
       display();
       onChange({ [key]: range.valueAsNumber });
     };
+    // 校验输入并提交灯光设置。
     function commit(value) {
       const previous = range.value;
       range.value = value; // 用滑杆的上下限和步长约束键入的值。
@@ -101,6 +105,7 @@ export function createLightingPanel(panel, onChange) {
     });
   }
   return {
+    // 用查看器回传的状态更新面板。
     refresh(settings) {
       fields.disabled = !settings;
       if (settings) for (const update of sync) update(settings);

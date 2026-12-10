@@ -1,5 +1,6 @@
 import './view-settings.css';
 
+// 连接视图设置菜单与当前预览。
 export function createViewSettings({ getViewer, controls, resetImage, onFullscreenError }) {
   const $ = (id) => document.getElementById(id);
   const stage = $('stage');
@@ -20,6 +21,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   const list = $('settings-list');
   const compactMenu = () => stage.clientWidth < 440;
 
+  // 按可用空间定位设置菜单。
   function placeMenu() {
     if (menu.hidden) return;
     const padding = 8;
@@ -31,7 +33,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     let left = Math.max(padding, Math.min(gear.left + gear.width / 2 - stageBox.left - 158, width - padding - main));
     menu.dataset.compact = String(compact);
     if (!nav.hidden && !compact) {
-      // Retain the gear anchor unless even two reduced columns cannot fit.
+      // 除非缩窄后的两列也放不下，否则继续让菜单对齐齿轮按钮。
       left = Math.min(left, width - padding - 418);
       const available = width - padding - left;
       const right = Math.max(236, Math.min(280, available - main));
@@ -49,6 +51,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   new ResizeObserver(placeMenu).observe(stage);
   list.addEventListener('scroll', placeMenu, {passive:true});
 
+  // 切换导航子菜单的显示状态。
   function showNavigation(open, focus = false) {
     clearTimeout(closeNavTimer);
     nav.hidden = !open;
@@ -56,6 +59,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     placeMenu();
     if (open && focus) choices.find((b) => b.dataset.navigation === navigation).focus();
   }
+  // 切换设置菜单的显示状态。
   function showMenu(open, returnFocus = false) {
     if (open) document.dispatchEvent(new Event('prism:close-details'));
     showNavigation(false);
@@ -64,11 +68,13 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     trigger.setAttribute('aria-expanded', String(open));
     if (returnFocus) trigger.focus();
   }
+  // 显示帮助对话框。
   function showHelp() {
     showMenu(false);
     document.dispatchEvent(new Event('prism:close-details'));
     if (!help.open) help.showModal();
   }
+  // 同步自动旋转按钮状态。
   function syncRotation(viewer = getViewer()) {
     // 第一人称下暂停，回到盘旋导航时沿用之前的选择。
     const available = !navButton.disabled && navigation === 'orbit';
@@ -80,6 +86,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     helpRotate.setAttribute('aria-pressed', String(active));
     viewer?.setAutoRotate(active);
   }
+  // 切换导航模式并将选择应用到查看器。
   function chooseNavigation(mode) {
     if (navButton.disabled) return;
     getViewer()?.setNavigationMode(mode);
@@ -93,6 +100,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     showMenu(false);
     $(stage.dataset.layout === 'uv' ? 'uv-canvas' : 'viewport').focus({ preventScroll: true });
   }
+  // 重新取景以适配当前内容。
   function frameView(selection) {
     if (stage.dataset.surface === 'image') return resetImage();
     if (stage.dataset.surface !== '3d') return;
@@ -102,6 +110,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     }
     controls.fitUV();
   }
+  // 请求或退出全屏。
   async function toggleFullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -110,13 +119,18 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
       onFullscreenError();
     }
   }
+  // 把当前设置应用到新查看器。
   function applyTo(viewer) {
     viewer.setNavigationMode(navigation);
     syncRotation(viewer);
     viewer.setHDTextures(highDefinition);
-    skeleton.hidden = !viewer.getStats()?.hasSkeleton;
-    viewer.setSkeletonVisible(!skeleton.hidden && showSkeleton);
+    const stats = viewer.getStats();
+    skeleton.hidden = !stats?.hasSkeleton;
+    const visible = !skeleton.hidden && (stats.skeletonOnly || showSkeleton);
+    skeleton.setAttribute('aria-checked', String(visible));
+    viewer.setSkeletonVisible(visible);
   }
+  // 更新设置菜单所对应的预览区域。
   function setSurface(mode) {
     const model = mode === '3d';
     navButton.disabled = !model;
@@ -144,7 +158,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
       else if (!nav.hidden) closeNavTimer = setTimeout(() => showNavigation(false), 230);
     };
   }
-  // Give diagonal travel across the menu to a submenu choice time to complete.
+  // 为斜向移入子菜单的鼠标留出足够时间。
   nav.onpointerenter = nav.onfocusin = () => clearTimeout(closeNavTimer);
   navButton.onclick = e => showNavigation(true, e.detail === 0 || compactMenu());
   $('nav-back').onclick = () => {
@@ -163,9 +177,11 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     hd.setAttribute('aria-checked', String(highDefinition));
   };
   skeleton.onclick = () => {
-    showSkeleton = !showSkeleton;
-    skeleton.setAttribute('aria-checked', String(showSkeleton));
-    getViewer()?.setSkeletonVisible(showSkeleton);
+    const viewer = getViewer();
+    const visible = skeleton.getAttribute('aria-checked') !== 'true';
+    if (!viewer?.getStats()?.skeletonOnly) showSkeleton = visible;
+    skeleton.setAttribute('aria-checked', String(visible));
+    viewer?.setSkeletonVisible(visible);
   };
   $('fullscreen').onclick = $('menu-fullscreen').onclick = () => {
     showMenu(false);
@@ -246,3 +262,5 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   setSurface(stage.dataset.surface);
   return { applyTo, setSurface };
 }
+
+

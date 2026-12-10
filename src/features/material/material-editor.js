@@ -20,6 +20,7 @@ const normalize = value => value.normalize('NFC').toLowerCase().replaceAll('\\',
 const dirOf = file => normalize(file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
 const stemOf = file => normalize(file.name).replace(/\.[^.]+$/, '');
 
+// 保存原有的通道遮罩配置。
 export async function loadOriginalMasks(asset, primary, entries, materialMask, signal, warnings) {
   if (!materialMask && !/\.fbx$/i.test(primary?.name || '')) return;
   for (const mat of asset.materials) {
@@ -44,6 +45,7 @@ export async function loadOriginalMasks(asset, primary, entries, materialMask, s
   }
 }
 
+// 整理材质使用的贴图来源名称。
 function sourceNames(mat, maps) {
   const packed = mat.metallicTexture?.name;
   const unity = mat.pluginManager?.getPlugin('UnitySmoothness');
@@ -59,6 +61,7 @@ function sourceNames(mat, maps) {
   };
 }
 
+// 记录用于编辑和恢复的材质初始状态。
 function capture(mat) {
   const saved = {
     emissiveTexture: mat.emissiveTexture,
@@ -75,6 +78,7 @@ function capture(mat) {
   return saved;
 }
 
+// 读取当前材质的透明和混合设置。
 function readSurface(mat, source) {
   const transparent = mat.needAlphaBlending();
   const blendingMode = Object.keys(blendModes).find(key => blendModes[key] === mat.alphaMode);
@@ -86,10 +90,12 @@ function readSurface(mat, source) {
   };
 }
 
+// 判断材质是否具备可用的透明信息。
 function checkAlpha(value) {
   if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('Alpha 和裁切阈值需在 0 到 1 之间。');
 }
 
+// 更新材质渲染使用的表面属性。
 function applySurface(record) {
   const { mat, surface, baseAlpha } = record;
   const transparent = surface.surfaceType === 'transparent';
@@ -107,6 +113,7 @@ function applySurface(record) {
   record.surfaceEdited = true;
 }
 
+// 解析通道当前生效的配置。
 function effective(record, slot) {
   if (!record || !scalarSlots.includes(slot)) return null;
   if (record.overrides[slot]) return { texture: record.overrides[slot], component: 'r', invert: false };
@@ -115,6 +122,7 @@ function effective(record, slot) {
   return { texture: record.mask, component, invert: slot === 'roughness' && record.maskRouting.smoothness };
 }
 
+// 读取材质的通道强度设置。
 function strengthState(record, slot) {
   const { mat, strengths } = record;
   let value = 1, canAdjustStrength = true;
@@ -131,9 +139,10 @@ function strengthState(record, slot) {
   return { strength: Math.min(materialStrengthLimits[slot], Math.max(0, strengths[slot] ?? value)), canAdjustStrength };
 }
 
+// 将通道强度同步到渲染状态。
 function applyStrengths(record, metallic = effective(record, 'metallic'), roughness = effective(record, 'roughness'), ao = effective(record, 'ao')) {
   const { mat, original, overrides, strengths } = record;
-  // Adjusted metalness on a spec/gloss material uses the same workflow as an assigned metal map.
+  // 调整高光与光泽度材质的金属度时，沿用手动指定金属度贴图的流程。
   const convertSpecGloss = !record.wasMetallic && (metallic || strengths.metallic > 0);
   const metalValue = record.wasMetallic || convertSpecGloss ? strengths.metallic : undefined;
   mat.metallic = metalValue ?? (convertSpecGloss ? (metallic ? 1 : 0) : original.metallic);
@@ -145,6 +154,7 @@ function applyStrengths(record, metallic = effective(record, 'metallic'), roughn
     strengths.metallic === undefined && strengths.roughness === undefined && !(mat.bumpTexture && strengths.normal !== undefined);
 }
 
+// 把编辑状态应用到材质。
 function apply(record) {
   const { mat, original, overrides } = record;
   record.mask = overrides.comeMask || originalMask.get(mat) || null;
@@ -161,21 +171,24 @@ function apply(record) {
   mat.useAmbientInGrayScale = ao ? true : original.useAmbientInGrayScale;
   mat.useAmbientOcclusionFromMetallicTextureRed = ao ? false : original.useAmbientOcclusionFromMetallicTextureRed;
   applyStrengths(record, metallic, roughness, ao);
-  // Component routing is a uniform. Only the presence of these three samplers
-  // participates in the inspection shader's compile-time defines.
+  // 用统一变量传递通道分量的映射关系。
+  // 检查着色器的编译宏仅取决于这三个采样器是否存在。
   const defines = +Boolean(overrides.metallic) + 2 * Boolean(overrides.roughness) + 4 * Boolean(record.mask);
   if (record.defines !== defines) record.plugin?.markAllDefinesAsDirty();
   record.defines = defines;
 }
 
+// 管理逐材质的编辑状态与贴图覆盖。
 export function createMaterialEditor(onChange) {
   const records = new Map();
   const key = mat => String(mat.uniqueId);
+  // 查找指定材质的编辑记录。
   function get(id) {
     const record = records.get(String(id));
     if (!record) throw new Error('所选材质已切换，请重新选择。');
     return record;
   }
+  // 清理已有材质的编辑记录。
   function clear() {
     for (const record of records.values()) {
       const owned = Object.values(record.overrides);
@@ -203,8 +216,11 @@ export function createMaterialEditor(onChange) {
   }
   return {
     clear,
+    // 取得指定材质对象。
     material(id) { return records.get(String(id))?.mat; },
+    // 读取底色的透明度。
     baseAlpha(id) { return get(id).baseAlpha; },
+    // 设置底色的透明度。
     setBaseAlpha(id, value) {
       const record = get(id);
       checkAlpha(value);
@@ -212,7 +228,9 @@ export function createMaterialEditor(onChange) {
       record.baseAlpha = value;
       applySurface(record);
     },
+    // 读取表面渲染属性。
     surface(id) { return { ...get(id).surface }; },
+    // 设置混合模式和透明裁切等属性。
     setSurface(id, patch) {
       const record = get(id);
       if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
@@ -227,11 +245,13 @@ export function createMaterialEditor(onChange) {
       record.surface = next;
       applySurface(record);
     },
+    // 读取当前显示的面向。
     renderFace(id) {
       const { mat } = get(id);
       if (!mat.backFaceCulling) return 'both';
       return mat.cullBackFaces ? 'front' : 'back';
     },
+    // 更新正面、背面或双面的显示方式。
     setRenderFace(id, value) {
       const { mat } = get(id);
       if (!['front', 'back', 'both'].includes(value)) throw new Error('请选择正面、背面或双面。');
@@ -241,24 +261,29 @@ export function createMaterialEditor(onChange) {
       // 双面沿用 glTF 的做法，让背面用翻转后的法线参与光照。
       mat.twoSidedLighting = value === 'both';
     },
+    // 读取材质底色。
     baseColor(id) {
       const record = get(id);
       return (record.mat.albedoColor || record.white).toGammaSpace(true).toHexString();
     },
+    // 更新材质底色。
     setBaseColor(id, hex) {
       const record = get(id);
       if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('请选择有效的底色。');
       record.tint = Color3.FromHexString(hex).toLinearSpace(true);
       record.mat.albedoColor = record.tint;
     },
+    // 读取材质自发光颜色。
     emissiveColor(id) {
       return get(id).mat.emissiveColor.toGammaSpace(true).toHexString();
     },
+    // 更新材质自发光颜色。
     setEmissiveColor(id, hex) {
       const { mat } = get(id);
       if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('请选择有效的自发光颜色。');
       mat.emissiveColor = Color3.FromHexString(hex).toLinearSpace(true);
     },
+    // 登记可编辑的材质。
     register(mat, invertY, maps, source) {
       const record = { mat, invertY, original: capture(mat), sourceNames: sourceNames(mat, maps), wasMetallic: mat.isMetallicWorkflow(),
         surface: readSurface(mat, source), surfaceEdited: false, baseAlpha: source?.alpha ?? mat.alpha,
@@ -267,6 +292,7 @@ export function createMaterialEditor(onChange) {
       apply(record);
       return record;
     },
+    // 列出当前登记的材质。
     list() {
       return [...records].map(([id, r]) => ({id, name: r.mat.name || '未命名材质', maskChannel: r.channel, maskRouting: { ...r.maskRouting },
         slots: Object.fromEntries(slots.map(slot => {
@@ -277,13 +303,18 @@ export function createMaterialEditor(onChange) {
             ...(Object.hasOwn(materialStrengthLimits, slot) && strengthState(r, slot)) }];
         })) }));
     },
+    // 查询通道的遮罩配置。
     mask(mat) {
       const r = mat && records.get(key(mat));
       return { texture: r?.mask || null, channel: r?.channel.toUpperCase() || 'RGB' };
     },
+    // 查询用户指定的贴图覆盖。
     override(mat, slot) { return mat && records.get(key(mat))?.overrides[slot] || null; },
+    // 查询通道实际使用的配置。
     effective(mat, slot) { return effective(mat && records.get(key(mat)), slot); },
+    // 读取指定通道的强度。
     strength(mat, slot) { return mat && records.get(key(mat))?.strengths[slot]; },
+    // 设置指定通道的强度。
     setStrength(id, slot, value) {
       const r = get(id);
       if (!Object.hasOwn(materialStrengthLimits, slot)) throw new Error('该通道不支持调节强度。');
@@ -293,6 +324,7 @@ export function createMaterialEditor(onChange) {
       r.strengths[slot] = value;
       applyStrengths(r);
     },
+    // 指定贴图分量如何映射到材质通道。
     async setRouting(id, value) {
       const r = get(id);
       if (!value || !scalarSlots.every(slot => components.includes(value[slot])) || typeof value.smoothness !== 'boolean')
@@ -301,11 +333,13 @@ export function createMaterialEditor(onChange) {
       apply(r);
       onChange();
     },
+    // 改变材质通道绑定。
     setChannel(id, value) {
       const r = get(id), ch = String(value).toLowerCase();
       if (!channels.includes(ch)) throw new Error('未知的遮罩通道。');
       r.channel = ch;
     },
+    // 设置或清除通道使用的贴图。
     async setMap(id, slot, file) {
       const r = get(id);
       if (!slots.includes(slot)) throw new Error('未知的贴图通道。');

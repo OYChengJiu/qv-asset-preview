@@ -1,6 +1,6 @@
 const abortError = signal => signal?.reason ?? new DOMException('已取消读取 Unity 包。', 'AbortError')
 
-/** Scan a local File/Blob or an authenticated download's response.body. */
+/* 扫描本地文件、Blob 或已授权下载的响应流。 */
 export function inspectUnityPackage(fileOrStream, signal) {
   if (signal?.aborted) return Promise.reject(abortError(signal))
   return new Promise((resolve, reject) => {
@@ -29,8 +29,8 @@ export function inspectUnityPackage(fileOrStream, signal) {
           if (done) return
           if (part.done) worker.postMessage({ type: 'end' })
           else {
-            // A caller can own the backing buffer or supply a partial view.
-            // Copy only this requested chunk to avoid detaching their storage.
+            // 调用方可能持有底层缓冲区，或者只传入它的一部分。
+            // 只复制工作线程本次请求的数据块，避免转移调用方的存储。
             const bytes = new Uint8Array(part.value)
             worker.postMessage({ type: 'chunk', bytes }, [bytes.buffer])
           }
@@ -44,10 +44,11 @@ export function inspectUnityPackage(fileOrStream, signal) {
       if (fileOrStream instanceof Blob) {
         worker.postMessage({ type: 'scan', source: fileOrStream })
       } else if (typeof fileOrStream?.getReader === 'function' && !fileOrStream.locked) {
-        // Keep a cancellation handle on the original response even when its
-        // transferable proxy is already running in a terminated worker.
+        // 保留取消原始响应的入口，
+        // 即使已转移的代理所在工作线程已经终止。
         sourceReader = fileOrStream.getReader()
         const transferable = new ReadableStream({
+          // 向工作线程补送下一块归档数据。
           async pull(controller) {
             try {
               const part = await sourceReader.read()

@@ -24,6 +24,7 @@ const channels = [
 ];
 const $ = (id) => document.getElementById(id);
 
+// 管理场景检查器及通道快捷控件。
 export function createSceneControls() {
   const stage = $('stage'),
     rail = $('scene-tools'),
@@ -81,6 +82,7 @@ export function createSceneControls() {
     },
     true,
   );
+  // 判断当前指针是否应触发通道预览。
   function acceptsHover(event) {
     return (
       event.pointerType !== 'touch' &&
@@ -88,6 +90,7 @@ export function createSceneControls() {
     );
   }
 
+  // 把提示放到控件附近并避开视口边缘。
   function placeTip() {
     if (!tipOwner || tip.hidden) return;
     const stageRect = stage.getBoundingClientRect();
@@ -99,6 +102,7 @@ export function createSceneControls() {
     tip.style.left = Math.max(5, Math.min(x, maxX)) + 'px';
     tip.style.top = Math.max(5, y <= maxY ? y : Math.min(maxY, y - tip.offsetHeight - 28)) + 'px';
   }
+  // 隐藏提示并清理等待状态。
   function hideTip(owner) {
     if (owner && tipOwner !== owner) return;
     clearTimeout(tipTimer);
@@ -107,8 +111,10 @@ export function createSceneControls() {
     tipPoint = null;
     tip.hidden = true;
   }
+  // 为控件绑定延迟显示的提示。
   function bindTip(button, label) {
     button.removeAttribute('title');
+    // 生成并显示对应控件的提示。
     function show(event, keyboard = false) {
       if (!keyboard && !acceptsHover(event)) return;
       hideTip();
@@ -139,6 +145,7 @@ export function createSceneControls() {
     button.addEventListener('blur', () => hideTip(button));
   }
 
+  // 限制详情卡片高度以适合当前窗口。
   function limitCardHeight() {
     if (panel.hidden) return;
     const space = details.getBoundingClientRect().top - stage.getBoundingClientRect().top - 14;
@@ -167,6 +174,7 @@ export function createSceneControls() {
       if (request === angleRequest) edgeAngle.removeAttribute('aria-busy');
     }
   };
+  // 填充模型和网格的详细信息。
   function fillDetails() {
     const stats = viewer?.getStats();
     for (const node of panel.querySelectorAll('[data-stat]')) {
@@ -179,6 +187,7 @@ export function createSceneControls() {
         : '—';
     }
   }
+  // 切换详情卡片显示状态。
   function showDetails(show) {
     if (panel.hidden === !show) return;
     if (show) {
@@ -194,6 +203,7 @@ export function createSceneControls() {
     details.replaceChildren(icon(show ? 'close' : 'info'));
     limitCardHeight();
   }
+  // 关闭场景检查器中的弹出层。
   function closePopups() {
     hideTip();
     showDetails(false);
@@ -217,16 +227,19 @@ export function createSceneControls() {
     placeTip();
   }).observe(stage);
 
+  // 更新当前材质的通道遮罩状态。
   function updateMaskStatus() {
     const message = enabled && (hover === 'comeMask' || committed === 'comeMask') ? maskHint : '';
     if (maskStatus.textContent !== message) maskStatus.textContent = message;
   }
+  // 将选中与悬停通道同步到查看器。
   function applyModes() {
     viewer?.setRenderMode(committed);
     viewer?.setHoverMode(hover);
     if (uvReady && layout !== 'model') uv.setModes(committed, hover);
     updateMaskStatus();
   }
+  // 临时预览鼠标指向的通道。
   function preview(mode) {
     const next = mode !== committed ? mode : null;
     if (hover === next) return;
@@ -236,6 +249,7 @@ export function createSceneControls() {
     updateMaskStatus();
   }
   const modeButtons = [];
+  // 选中指定通道并更新场景。
   function choose(mode) {
     committed = mode;
     hover = null;
@@ -274,6 +288,7 @@ export function createSceneControls() {
     }
     $('channel-list').append(container);
   }
+  // 按当前面板状态调整布局。
   function setLayout(next) {
     layout = next;
     stage.dataset.layout = layout;
@@ -300,11 +315,12 @@ export function createSceneControls() {
     bindTip(b, b.getAttribute('aria-label'));
     b.onclick = () => setLayout(b.dataset.layoutMode);
   }
+  // 切换通道工具栏的展开状态。
   function expanded(on) {
     rail.classList.toggle('expanded', on);
   }
-  // Entering the info button from outside never expands the rail. Its padded
-  // anchor holds an already-expanded rail still while crossing the eight-pixel gap.
+  // 从工具栏外移入信息按钮时，工具栏不会展开。
+  // 按钮的扩展命中区让已展开的工具栏在鼠标跨过 8 像素间隙时保持打开。
   nav.onpointerenter = (e) => {
     if (e.pointerType !== 'touch' && panel.hidden) expanded(true);
   };
@@ -326,6 +342,7 @@ export function createSceneControls() {
     if (!nav.contains(e.relatedTarget) && !anchor.contains(e.relatedTarget) && !nav.matches(':hover'))
       expanded(false);
   };
+  // 连接场景检查列表与当前预览。
   function inspect(on) {
     enabled = !!viewer && on;
     toggle.setAttribute('aria-pressed', String(enabled));
@@ -337,6 +354,7 @@ export function createSceneControls() {
     choose('pbr');
     setLayout('model');
   }
+  // 刷新检查器使用的材质贴图。
   function refreshMaterialMaps(materialId) {
     if (materialId != null) pendingMaterialId = materialId;
     if (uvReady) uv.refreshMaterialMaps(materialId);
@@ -388,6 +406,7 @@ export function createSceneControls() {
     }
   });
   return {
+    // 接入新资产并更新检查器。
     asset(next) {
       if (uvReady) {
         uv.setMeshes([]);
@@ -418,11 +437,14 @@ export function createSceneControls() {
       refreshMaterialMaps();
     },
     refreshMaterialMaps,
+    // 同步资产中可检查的材质。
     refreshAssetMaterials() {
       if (uvReady) uv.setMeshes(viewer.getInspectableEntries(), true);
       refreshMaterialMaps();
     },
+    // 刷新当前材质通道的强度显示。
     refreshMaterialStrength() { if (uvReady && layout !== 'model') uv.resize(); },
+    // 从外部控件切换检查通道。
     showChannel(mode, materialId) {
       if (!viewer) return;
       const button = modeButtons.find((b) => b.dataset.render === mode);
@@ -431,10 +453,12 @@ export function createSceneControls() {
       refreshMaterialMaps(materialId);
       choose(mode);
     },
+    // 同步三维和 UV 预览的贴图画质。
     setHDTextures(on) {
       hdTextures = Boolean(on);
       uv?.setHDTextures(hdTextures);
     },
+    // 将 UV 图框调整到可视区域。
     fitUV() {
       if (layout !== 'model') uv?.fit();
     },

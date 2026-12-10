@@ -3,6 +3,7 @@ export function featherRadius(width, pixelRatio = 1) {
   return Math.min(width * 0.06, 48 * pixelRatio);
 }
 
+// 生成左右检查视图交界处的渐变权重。
 export function featherGradient(ctx, start, end, reverse) {
   const gradient = ctx.createLinearGradient(start, 0, end, 0);
   for (let i = 0; i <= 8; i++) {

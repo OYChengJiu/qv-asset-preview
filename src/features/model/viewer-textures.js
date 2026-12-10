@@ -1,5 +1,6 @@
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 
+// 收集资产中使用的贴图。
 export function assetTextures(materials, scene) {
   const textures = new Set();
   for (const mat of materials) {
@@ -15,6 +16,7 @@ export function assetTextures(materials, scene) {
 export function createTextureQuality(engine, canvas) {
   const gl = engine.webGLVersion >= 2 ? canvas.getContext('webgl2') : null;
   let hd = true, entries = [];
+  // 对当前贴图应用采样画质。
   function apply() {
     for (const {tex, sampling, aniso} of entries) {
       const storage = tex.getInternalTexture();
@@ -38,11 +40,13 @@ export function createTextureQuality(engine, canvas) {
   }
   const restored = engine.onContextRestoredObservable.add(() => { if (!hd) apply(); });
   return {
+    // 改变贴图质量设置。
     set(value) {
       if (hd === Boolean(value)) return;
       hd = Boolean(value);
       apply();
     },
+    // 切换受画质控制的资产贴图集合。
     replace(textures) {
       if (entries.length === textures.length && entries.every(({tex}, i) => tex === textures[i])) return;
       if (entries.length && !hd) {
@@ -56,6 +60,7 @@ export function createTextureQuality(engine, canvas) {
       });
       if (!hd) apply();
     },
+    // 清理贴图画质控制状态。
     dispose() { engine.onContextRestoredObservable.remove(restored); entries = []; }
   };
 }

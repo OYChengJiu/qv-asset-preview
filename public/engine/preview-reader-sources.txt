@@ -1,0 +1,28 @@
+QV素材预览 · 离线解码器来源与许可
+
+Three.js 0.187.0 与其中随附的 fflate。用于 3DM、3MF、AMF、TGA、HDR、EXR 的解析和 GLB 转换。
+许可见 license.three.txt 和 license.fflate.txt。
+https://github.com/mrdoob/three.js/tree/r187
+https://github.com/101arrowz/fflate
+
+rhino3dm 8.35.0 与 openNURBS。Rhino 的 JavaScript 和 WASM 从 npm 包复制，由 Vite 添加内容哈希。
+许可见 license.rhino3dm.txt、license.opennurbs.txt 和 license.zlib.txt。
+https://github.com/mcneel/rhino3dm
+https://github.com/mcneel/opennurbs/tree/8.x
+
+occt-import-js 0.0.23 与 Open CASCADE Technology。STEP 内核作为独立 WASM 在浏览器加载。
+许可见 license.occt-import-js.txt 和 license.occt.txt。对应的构建源码和 OCCT 子模块见以下提交。
+https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2
+重建或替换该内核时，可安装项目依赖，在 node_modules/occt-import-js/dist 中替换 occt-import-js.js 和 occt-import-js.wasm，再运行 npm run build。
+
+texture2ddecoder-wasm 1.2.6。用于 DDS 压缩纹理解码。许可与编解码器的上游来源见 license.texture2ddecoder.txt。
+https://github.com/fatal10110/unity-asset-reader
+
+ag-psd 34.2.4 与 pako 2.1.0。用于 PSD 合成画面。许可见 license.ag-psd.txt 和 license.pako.txt。
+https://github.com/Agamnentzar/ag-psd
+https://github.com/nodeca/pako
+
+@tonejs/midi 2.0.28 及其依赖 midi-file、base64-js、array-flatten。用于解析 MIDI 事件。
+许可见 license.midi.txt、license.midi-file.txt、license.base64-js.txt 和 license.array-flatten.txt。
+https://github.com/Tonejs/Midi
+https://github.com/carter-thaxton/midi-file

@@ -2,7 +2,8 @@
 set -eu
 : "${TRIM_APPDEST:?}" "${TRIM_PKGVAR:?}"
 pidfile="$TRIM_PKGVAR/server.pid"
-entry="$TRIM_APPDEST/server_v02.py"
+entry="$TRIM_APPDEST/server.py"
+legacy_entry="$TRIM_APPDEST/server_v02.py"
 sock="$TRIM_APPDEST/app.sock"
 
 running() {
@@ -10,12 +11,14 @@ running() {
     read -r pid < "$pidfile" || return 1
     case "$pid" in ''|*[!0-9]*) return 1;; esac
     [ -r "/proc/$pid/cmdline" ] &&
-        tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq -- "$entry"
+        tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq -e "$entry" -e "${1:-$legacy_entry}"
 }
 
 case "$1" in
     start)
-        running && exit 0
+        # 升级时，旧脚本启动的服务可能还占着同一个套接字。
+        running "$entry" && exit 0
+        if running; then "$0" stop; fi
         rm -f -- "$sock"
         /var/apps/python312/target/bin/python3 "$entry" </dev/null >>"$TRIM_PKGVAR/server.log" 2>&1 &
         echo "$!" > "$pidfile"
