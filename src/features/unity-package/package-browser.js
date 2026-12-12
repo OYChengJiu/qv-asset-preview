@@ -1,4 +1,6 @@
 import { icon } from '../../shared/icons.js';
+import { packageKind } from './package-assets.js';
+import { packageIcon } from './package-icon.js';
 import './package-browser.css';
 
 const pageSize = 80;
@@ -65,7 +67,11 @@ function makeIndex(entries) {
     let parent = root;
     for (let i = 0; i < parts.length; i++) {
       const name = parts[i], path = parent.path ? parent.path + '/' + name : name;
-      if (i === parts.length - 1 && !entry.directory) add(parent, name, path, false, entry.size);
+      if (i === parts.length - 1 && !entry.directory) {
+        const item = add(parent, name, path, false, entry.size);
+        item.entry = entry;
+        item.kind = packageKind(entry);
+      }
       else parent = folders.get(path) || add(parent, name, path, true);
     }
   }
@@ -76,7 +82,7 @@ function makeIndex(entries) {
 }
 
 // 创建资源包目录浏览和筛选界面。
-export function createPackageBrowser(root) {
+export function createPackageBrowser(root, onOpen) {
   root.classList.add('package-browser');
   root.hidden = true;
   root.innerHTML = `
@@ -89,7 +95,15 @@ export function createPackageBrowser(root) {
       </label>
     </header>
     <details id="package-notice" hidden><summary></summary><ul></ul></details>
-    <nav id="package-breadcrumbs" aria-label="包内目录"></nav>
+    <div class="pkg-nav">
+      <nav id="package-breadcrumbs" aria-label="包内目录"></nav>
+      <div class="pkg-filters" role="group" aria-label="资源类型">
+        <button type="button" data-kind="" aria-pressed="true">目录</button>
+        <button type="button" data-kind="model" aria-pressed="false">模型 <span></span></button>
+        <button type="button" data-kind="texture" aria-pressed="false">贴图 <span></span></button>
+      </div>
+    </div>
+    <div id="package-error" role="alert" hidden></div>
     <div class="pkg-scroll" tabindex="0" aria-label="资产清单">
       <table class="pkg-table" aria-label="包内资产"><colgroup><col><col class="pkg-kind-col"><col class="pkg-size-col"></colgroup>
         <thead><tr><th scope="col">名称</th><th scope="col">类型</th><th scope="col">大小</th></tr></thead>
@@ -109,52 +123,74 @@ export function createPackageBrowser(root) {
   q('.pkg-mark').append(icon('cube'));
   prev.append(icon('chevron'));
   next.append(icon('chevron'));
-  let index = null, path = '', term = '', matches = [], page = 0;
+  const filters = [...root.querySelectorAll('.pkg-filters button')];
+  const errorBox = q('#package-error');
+  let index = null, path = '', term = '', category = '', matches = [], page = 0, lastButton;
+
+  function error(message) {
+    errorBox.textContent = message;
+    errorBox.hidden = !message;
+  }
 
   // 重绘当前路径的面包屑导航。
   function renderCrumbs() {
     crumbs.replaceChildren();
     let target = '';
-    const names = path ? ['包根目录', ...path.split('/')] : ['包根目录'];
+    const names = path && !category && !term ? ['包根目录', ...path.split('/')] : ['包根目录'];
     names.forEach((name, i) => {
       if (i) target = target ? target + '/' + name : name;
       if (i) crumbs.append(icon('chevron'));
-      const current = i === names.length - 1 && !term;
+      const current = i === names.length - 1 && !term && !category;
       const item = el(current ? 'span' : 'button', '', name);
       if (current) item.setAttribute('aria-current', 'location');
       else { item.type = 'button'; item.dataset.folder = target; }
       item.title = target || name;
       crumbs.append(item);
     });
-    if (term) {
-      const label = el('span', '', '全包搜索结果');
+    if (term || category) {
+      const label = el('span', '', term ? '全包搜索结果' : category === 'model' ? '全部模型' : '全部贴图');
       label.setAttribute('aria-current', 'location');
       crumbs.append(icon('chevron'), label);
     }
     crumbs.scrollLeft = crumbs.scrollWidth;
+    for (const button of filters) button.setAttribute('aria-pressed', String(category === button.dataset.kind));
   }
 
   // 重绘当前页中的文件和目录。
   function renderPage() {
     if (!index) return;
-    const items = term ? matches : index.folders.get(path).children;
+    error('');
+    lastButton = null;
+    const items = term || category ? matches : index.folders.get(path).children;
     const start = page * pageSize, end = Math.min(start + pageSize, items.length);
     const fragment = document.createDocumentFragment();
     for (const item of items.slice(start, end)) {
       const row = el('tr');
       row.dataset.path = item.path;
       row.dataset.directory = String(item.directory);
-      const cell = el('td'), name = el(item.directory ? 'button' : 'span', 'pkg-name');
+      const cell = el('td'), name = el(item.directory || item.kind ? 'button' : 'span', 'pkg-name');
       if (item.directory) { name.type = 'button'; name.dataset.folder = item.path; }
+      if (item.kind) {
+        name.type = 'button';
+        name.onclick = () => {
+          lastButton = name;
+          onOpen(item.entry, item.kind);
+        };
+      }
       name.title = item.path;
-      name.append(icon(item.directory ? 'folder' : 'file'));
+      name.append(packageIcon(item.entry, item.directory ? 'folder' : item.kind === 'model' ? 'cube' : item.kind || 'file'));
       const lines = el('span', 'pkg-lines');
       lines.append(el('span', 'pkg-filename', item.name));
-      if (term) lines.append(el('small', 'pkg-path', item.path));
+      if (term || category) lines.append(el('small', 'pkg-path', item.path));
       if (!item.directory && index.counts.get(item.path) > 1) {
-        lines.append(el('small', 'pkg-duplicate', '同路径 ' + number.format(index.counts.get(item.path)) + ' 项'));
+        lines.append(el('small', 'pkg-duplicate', '同路径资源 · ' + item.entry.guid));
       }
       name.append(lines);
+      if (item.kind) {
+        const action = el('span', 'pkg-action', item.kind === 'model' ? '打开模型' : '查看贴图');
+        action.append(icon('chevron'));
+        name.append(action);
+      }
       cell.append(name);
       const kind = typeOf(item), kindCell = el('td', 'pkg-kind', kind);
       kindCell.title = kind;
@@ -177,7 +213,7 @@ export function createPackageBrowser(root) {
   function navigate(target) {
     if (!index?.folders.has(target)) return;
     path = target;
-    search.value = term = '';
+    search.value = term = category = '';
     matches = [];
     page = 0;
     renderCrumbs();
@@ -188,7 +224,8 @@ export function createPackageBrowser(root) {
   function filter() {
     if (!index) return;
     term = search.value.trim().replaceAll('\\', '/').normalize('NFC').toLowerCase();
-    matches = term ? index.all.filter(item => item.key.includes(term)) : [];
+    matches = term || category
+      ? index.all.filter(item => (!category || item.kind === category) && item.key.includes(term)) : [];
     page = 0;
     renderCrumbs();
     renderPage();
@@ -198,6 +235,11 @@ export function createPackageBrowser(root) {
     if (button) navigate(button.dataset.folder);
   });
   search.addEventListener('input', filter);
+  for (const button of filters) button.onclick = () => {
+    category = button.dataset.kind;
+    if (!category) search.value = '';
+    filter();
+  };
   root.addEventListener('keydown', event => {
     if (event.key === 'Escape' && search.value) {
       event.preventDefault();
@@ -225,7 +267,9 @@ export function createPackageBrowser(root) {
     root.hidden = true;
     index = null;
     matches = [];
-    search.value = term = path = '';
+    search.value = term = path = category = '';
+    lastButton = null;
+    error('');
     page = 0;
     title.textContent = title.title = summary.textContent = pageInfo.textContent = '';
     list.replaceChildren();
@@ -238,7 +282,14 @@ export function createPackageBrowser(root) {
   function show(fileName, { entries = [], warnings = [] } = {}) {
     clear();
     index = makeIndex(entries);
-    title.textContent = title.title = fileName;
+    for (const button of filters) {
+      if (!button.dataset.kind) continue;
+      const count = index.all.filter(item => item.kind === button.dataset.kind).length;
+      button.querySelector('span').textContent = number.format(count);
+      button.disabled = !count;
+    }
+    title.textContent = 'Unity 资源包';
+    title.title = fileName;
     summary.textContent = number.format(index.files) + ' 个资产文件 · ' + number.format(index.folders.size - 1) + ' 个文件夹';
     const messages = [...warnings];
     if (index.skipped) messages.push('已略过 ' + number.format(index.skipped) + ' 项无效路径。');
@@ -255,5 +306,8 @@ export function createPackageBrowser(root) {
     renderCrumbs();
     renderPage();
   }
-  return { show, clear };
+  function resume() {
+    lastButton?.focus({ preventScroll: true });
+  }
+  return { show, clear, resume, error };
 }

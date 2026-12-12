@@ -1,11 +1,13 @@
 appname=prismstudio
-version=0.1.76
+version=0.1.87
 display_name=QV素材预览
-desc=模型、材质、贴图与 Unity 资源包目录预览。通过飞牛文件管理打开。
+desc=从飞牛桌面或文件管理打开，预览模型、材质、贴图和音频，也可直接查看 Unity 资源包中的模型与贴图。
+changelog=新增飞牛桌面入口，点击「飞牛文件」即可选取 NAS 素材。顶部可切换模型、分屏和 UV 视图，左右侧栏可独立收起。点视口左上角箭头开启选择模式，先选父级，再点同一部件选中它。拖动变换轴可移动、旋转或缩放，按住 Ctrl 可按 1 厘米移动或按 5° 旋转，Ctrl+Z 撤销，Ctrl+Y 重做。Unity 资源包可直接预览模型和替换包内贴图，返回时保留原目录和筛选。音频支持拖动波形定位、循环和变速试听。
 platform=all
 source=thirdparty
-maintainer=Prism
+maintainer=OY橙子
 desktop_uidir=ui
+desktop_applaunchname=prismstudio.main
 install_dep_apps=python312
 os_min_version=1.2.0401
 ctl_stop=true

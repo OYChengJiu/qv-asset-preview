@@ -86,6 +86,7 @@ export function createSceneLighting(scene, studio, reportEnvironment = () => {})
 
   setLighting(defaultLighting);
   return {
+    direct, ambient,
     getLighting: () => ({ ...state }),
     setLighting,
     // 旧版快捷键使用相对影棚的偏转角和整组灯色预设。

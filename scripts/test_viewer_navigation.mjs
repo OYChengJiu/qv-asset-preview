@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { nearClipForBounds } from '../src/features/model/viewer-navigation.js';
+import { fitRadius, nearClipForBounds } from '../src/features/model/viewer-navigation.js';
 
 test('近裁面随模型前方的空隙调整，贴近或穿入模型时恢复最小值', () => {
   const bounds = { mid: Vector3.Zero(), size: new Vector3(.408, .218, .015) };
@@ -16,4 +16,17 @@ test('近裁面随模型前方的空隙调整，贴近或穿入模型时恢复�
   const separation = near => near * 50 / (50 - near) * (1 / .54 - 1 / .54001) * (2 ** 24 - 1);
   assert.ok(separation(floor) < 1);
   assert.ok(separation(near) > 64);
+});
+
+test('分屏和窄窗口的取景距离容纳整个模型', () => {
+  const size = new Vector3(2, 3, 1);
+  const direction = new Vector3(0, 0, 1);
+  const radius = aspect => fitRadius(size, direction, aspect, .62);
+  assert.equal(radius(2), radius(1));
+  assert.ok(radius(.5) > radius(1));
+  for (const aspect of [.25, .5, 1, 2]) {
+    const halfHeight = (radius(aspect) - size.z / 2) * Math.tan(.31);
+    assert.ok(halfHeight >= size.y / 2);
+    assert.ok(halfHeight * aspect >= size.x / 2);
+  }
 });

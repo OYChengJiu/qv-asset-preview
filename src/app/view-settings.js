@@ -9,7 +9,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   const nav = $('nav-menu');
   const navButton = $('nav-mode');
   const help = $('help-center');
-  const rotate = $('auto-rotate'), helpRotate = $('turn');
+  const rotate = $('auto-rotate'), turn = $('turn');
   const hd = $('hd-textures');
   const skeleton = $('show-skeleton');
   const choices = [...nav.querySelectorAll('[data-navigation]')];
@@ -19,33 +19,17 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   let showSkeleton = false;
   let closeNavTimer;
   const list = $('settings-list');
-  const compactMenu = () => stage.clientWidth < 440;
+  const compactMenu = () => stage.clientWidth < 540;
 
   // 按可用空间定位设置菜单。
   function placeMenu() {
     if (menu.hidden) return;
-    const padding = 8;
-    const stageBox = stage.getBoundingClientRect();
-    const gear = trigger.getBoundingClientRect();
-    const width = stage.clientWidth;
     const compact = compactMenu();
-    let main = Math.min(280, width - padding * 2);
-    let left = Math.max(padding, Math.min(gear.left + gear.width / 2 - stageBox.left - 158, width - padding - main));
     menu.dataset.compact = String(compact);
     if (!nav.hidden && !compact) {
-      // 除非缩窄后的两列也放不下，否则继续让菜单对齐齿轮按钮。
-      left = Math.min(left, width - padding - 418);
-      const available = width - padding - left;
-      const right = Math.max(236, Math.min(280, available - main));
-      main = Math.min(main, available - right);
-      menu.style.setProperty('--flyout-width', right + 'px');
-    }
-    menu.style.setProperty('--menu-left', left + 'px');
-    menu.style.setProperty('--main-width', main + 'px');
-    if (!nav.hidden && !compact) {
-      const rowBottom = navButton.getBoundingClientRect().bottom - menu.getBoundingClientRect().top;
-      const top = Math.min(list.offsetHeight - nav.offsetHeight, rowBottom + 1 - nav.offsetHeight);
-      menu.style.setProperty('--flyout-top', Math.max(0,top) + 'px');
+      const row = navButton.getBoundingClientRect().top - menu.getBoundingClientRect().top;
+      const top = Math.min(list.offsetHeight - nav.offsetHeight, row - 4);
+      menu.style.setProperty('--flyout-top', Math.max(0, top) + 'px');
     }
   }
   new ResizeObserver(placeMenu).observe(stage);
@@ -61,7 +45,6 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   }
   // 切换设置菜单的显示状态。
   function showMenu(open, returnFocus = false) {
-    if (open) document.dispatchEvent(new Event('prism:close-details'));
     showNavigation(false);
     menu.hidden = !open;
     placeMenu();
@@ -71,7 +54,6 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   // 显示帮助对话框。
   function showHelp() {
     showMenu(false);
-    document.dispatchEvent(new Event('prism:close-details'));
     if (!help.open) help.showModal();
   }
   // 同步自动旋转按钮状态。
@@ -79,18 +61,29 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     // 第一人称下暂停，回到盘旋导航时沿用之前的选择。
     const available = !navButton.disabled && navigation === 'orbit';
     const active = available && autoRotate;
-    rotate.disabled = helpRotate.disabled = !available;
-    rotate.title = helpRotate.title = navButton.disabled ? '请先打开三维预览'
-      : available ? '' : autoRotate ? '切回盘旋导航后将继续自动旋转' : '自动旋转仅适用于盘旋导航';
+    rotate.disabled = turn.disabled = !available;
+    rotate.title = turn.title = navButton.disabled ? '请先打开三维预览'
+      : available ? '自动旋转' : autoRotate ? '切回盘旋导航后将继续自动旋转' : '自动旋转仅适用于盘旋导航';
     rotate.setAttribute('aria-checked', String(active));
-    helpRotate.setAttribute('aria-pressed', String(active));
+    turn.setAttribute('aria-pressed', String(active));
     viewer?.setAutoRotate(active);
   }
+  function updateHint() {
+    const surface = stage.dataset.surface;
+    $('navigation-hint').textContent = surface === 'image' || (surface === '3d' && stage.dataset.layout === 'uv')
+      ? '拖动平移　 滚轮缩放　 空格复位'
+      : surface === 'audio' ? '拖动波形定位　 ← → 微调　 空格播放 / 暂停'
+      : surface !== '3d' ? '' : navigation === 'orbit'
+        ? '左键旋转　 右键平移　 滚轮缩放　 F 聚焦　 空格复位'
+        : '拖动环顾　 WASD 移动　 Shift 加速　 滚轮调速';
+  }
+  new MutationObserver(updateHint).observe(stage, { attributes: true, attributeFilter: ['data-layout', 'data-surface'] });
   // 切换导航模式并将选择应用到查看器。
   function chooseNavigation(mode) {
     if (navButton.disabled) return;
     getViewer()?.setNavigationMode(mode);
     navigation = mode;
+    updateHint();
     syncRotation();
     for (const choice of choices)
       choice.setAttribute('aria-checked', String(choice.dataset.navigation === mode));
@@ -166,7 +159,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     navButton.focus();
   };
   for (const b of choices) b.onclick = () => chooseNavigation(b.dataset.navigation);
-  rotate.onclick = helpRotate.onclick = () => {
+  rotate.onclick = turn.onclick = () => {
     autoRotate = !autoRotate;
     syncRotation();
   };
@@ -201,9 +194,11 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
         $(stage.dataset.layout === 'uv' ? 'uv-canvas' : 'viewport').focus();
     };
   }
-  $('open-help').onclick = showHelp;
+  $('frame').onclick = $('focus-selected').onclick;
+  $('home-view').onclick = $('reset-camera').onclick;
+  $('open-help').onclick = $('help-toggle').onclick = showHelp;
   $('help-close').onclick = () => help.close();
-  help.addEventListener('close', () => trigger.focus());
+  help.addEventListener('close', () => { if (document.activeElement === document.body) trigger.focus(); });
   help.addEventListener('click', (e) => {
     if (e.target !== help) return;
     const r = help.getBoundingClientRect();
@@ -217,7 +212,7 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
   });
   document.addEventListener('prism:close-settings', () => showMenu(false));
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.isComposing || help.open) return;
+    if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape' && !menu.hidden) {
       if (!nav.hidden) {
         showNavigation(false);
@@ -227,11 +222,12 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
       return;
     }
     const target = e.target;
-    if (target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    if (target.isContentEditable || target.closest?.('input, textarea, select')) return;
     if (!menu.hidden && e.key.startsWith('Arrow')) {
       const inNav = nav.contains(target);
-      if (e.key === 'ArrowRight' && target === navButton) showNavigation(true, true);
-      else if (e.key === 'ArrowLeft' && !nav.hidden) {
+      const horizontal = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
+      if (horizontal && target === navButton) showNavigation(true, true);
+      else if (horizontal && inNav) {
         showNavigation(false);
         navButton.focus();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -249,7 +245,11 @@ export function createViewSettings({ getViewer, controls, resetImage, onFullscre
     const key = e.key.toLowerCase();
     if (e.ctrlKey && !e.metaKey && !e.shiftKey) {
       if (!e.altKey && key === 'h') showHelp();
-      else if (e.altKey && (key === 'o' || key === 'u') && !navButton.disabled)
+      else if (!e.altKey && (key === 'z' || key === 'y') && !$('transform-tools').hidden) {
+        const viewer = getViewer();
+        if (key === 'z') viewer?.undoTransform();
+        else viewer?.redoTransform();
+      } else if (e.altKey && (key === 'o' || key === 'u') && !navButton.disabled)
         chooseNavigation(key === 'o' ? 'orbit' : 'firstPerson');
       else return;
     } else if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && ['image','3d'].includes(stage.dataset.surface)) {

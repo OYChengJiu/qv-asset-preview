@@ -15,8 +15,24 @@ export function nearClipForBounds({ mid, size }, eye, look, minimum) {
   return Math.max(minimum, (center - halfDepth) * .5);
 }
 
+export function fitRadius(size, outward, aspect, fov) {
+  // 把包围盒的八个角都投到当前视角下，按最容易出画的那个角决定相机要退多远。
+  const right = Vector3.Cross(Vector3.UpReadOnly, outward);
+  if (right.lengthSquared() < 1e-8) right.set(1, 0, 0);
+  right.normalize();
+  const up = Vector3.Cross(outward, right).normalize();
+  const tan = Math.tan(fov / 2);
+  let dist = 0;
+  for (const x of [-.5,.5]) for (const y of [-.5,.5]) for (const z of [-.5,.5]) {
+    const corner = new Vector3(x * size.x, y * size.y, z * size.z);
+    const halfExtent = Math.max(Math.abs(Vector3.Dot(corner, up)) / tan, Math.abs(Vector3.Dot(corner, right)) / (tan * aspect));
+    dist = Math.max(dist, halfExtent + Vector3.Dot(corner, outward));
+  }
+  return Math.max(dist * 1.12, .0001);
+}
+
 // 管理环绕和第一人称两套相机操作。
-export function createNavigation(scene, canvas, pickable, notifySelection) {
+export function createNavigation(scene, canvas, pickable, notifySelection, hitsHandle, isSelecting) {
   const orbit = new ArcRotateCamera('环绕相机', 1.10, 1.30, 5, Vector3.Zero(), scene);
   const first = new FreeCamera('第一人称相机', Vector3.Zero(), scene);
   orbit.fov = first.fov = .62;
@@ -36,6 +52,7 @@ export function createNavigation(scene, canvas, pickable, notifySelection) {
   const options = { signal: events.signal };
   let mode = 'orbit', bounds = null, selected = null, press = null, distance = 5;
   let speedScale = 1;
+  let framedAspect, framedSize;
   let minimumNear = .001;
   const keys = new Set();
 
@@ -54,21 +71,10 @@ export function createNavigation(scene, canvas, pickable, notifySelection) {
   // 按模型包围盒计算合适的取景距离。
   function fit(box, outward) {
     if (!box || !bounds) return;
-    // 把包围盒的八个角都投到当前视角下，按最容易出画的那个角决定相机要退多远。
     const { mid, size } = box;
-    const right = Vector3.Cross(Vector3.UpReadOnly, outward);
-    if (right.lengthSquared() < 1e-8) right.set(1, 0, 0);
-    right.normalize();
-    const up = Vector3.Cross(outward, right).normalize();
-    const aspect = Math.max(.12, scene.getEngine().getAspectRatio(orbit));
-    const tan = Math.tan(orbit.fov / 2);
-    let dist = 0;
-    for (const x of [-.5,.5]) for (const y of [-.5,.5]) for (const z of [-.5,.5]) {
-      const corner = new Vector3(x * size.x, y * size.y, z * size.z);
-      const halfExtent = Math.max(Math.abs(Vector3.Dot(corner, up)) / tan, Math.abs(Vector3.Dot(corner, right)) / (tan * aspect));
-      dist = Math.max(dist, halfExtent + Vector3.Dot(corner, outward));
-    }
-    distance = Math.max(dist * 1.12, .0001);
+    framedSize = size;
+    framedAspect = Math.max(.12, scene.getEngine().getAspectRatio(orbit));
+    distance = fitRadius(size, outward, framedAspect, orbit.fov);
     const focusSize = Math.max(size.length(), .0001), sceneSize = Math.max(bounds.size.length(), focusSize);
     orbit.lowerRadiusLimit = focusSize * .008;
     orbit.upperRadiusLimit = Math.max(sceneSize * 40, distance * 18);
@@ -119,6 +125,11 @@ export function createNavigation(scene, canvas, pickable, notifySelection) {
 
   canvas.addEventListener('pointerdown', e => {
     if (!e.isPrimary || e.button !== 0) return;
+    const rect = canvas.getBoundingClientRect();
+    if (hitsHandle?.(e.clientX - rect.left, e.clientY - rect.top)) {
+      press = null;
+      return;
+    }
     canvas.focus({ preventScroll: true });
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, dragged: false };
     if (mode === 'firstPerson') canvas.setPointerCapture(e.pointerId);
@@ -160,8 +171,9 @@ export function createNavigation(scene, canvas, pickable, notifySelection) {
   }, { ...options, passive: false });
   // 更新相机的环绕中心。
   function setPivot(event) {
-    if (mode !== 'orbit' || !bounds) return;
+    if (mode !== 'orbit' || !bounds || isSelecting()) return;
     const rect = canvas.getBoundingClientRect();
+    if (hitsHandle?.(event.clientX - rect.left, event.clientY - rect.top)) return;
     const hit = scene.pick(event.clientX - rect.left, event.clientY - rect.top, pickable);
     if (hit?.pickedPoint) {
       stopInertia();
@@ -183,6 +195,27 @@ export function createNavigation(scene, canvas, pickable, notifySelection) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); }, options);
   return {
     setMode,
+    // 分屏和面板改变宽高比时，保留旋转、平移和用户相对取景的缩放比例。
+    resize() {
+      if (!framedSize || !canvas.clientWidth || !canvas.clientHeight) return;
+      const aspect = Math.max(.12, scene.getEngine().getAspectRatio(orbit));
+      if (framedAspect === aspect) return;
+      if (mode === 'orbit') {
+        const outward = direction().negate();
+        const radius = ratio => fitRadius(framedSize, outward, ratio, orbit.fov);
+        orbit.radius *= radius(aspect) / radius(framedAspect);
+      }
+      framedAspect = aspect;
+    },
+    updateClipping() {
+      if (!bounds) return;
+      const size = bounds.size.length();
+      minimumNear = Math.max(1e-7, size * .00015);
+      // 模型可能被移到原来的远裁面以外，只改裁剪距离，镜头留在用户放的位置。
+      first.maxZ = orbit.maxZ = Math.max(10, size * 80, distance * 30,
+        Vector3.Distance(scene.activeCamera.position, bounds.mid) + size);
+      updateNearClip();
+    },
     // 记录模型边界用于相机取景。
     setBounds(box) {
       bounds = box;
@@ -195,14 +228,13 @@ export function createNavigation(scene, canvas, pickable, notifySelection) {
     // 重置相机到初始导航位置。
     reset() { fit(bounds, homeDirection); },
     // 把相机对准用户选中的位置。
-    focusSelection() {
-      let box = bounds;
-      if (selected && !selected.isDisposed()) {
+    focusSelection(box) {
+      if (!box && selected && !selected.isDisposed()) {
         selected.computeWorldMatrix(true);
         const b = selected.getBoundingInfo().boundingBox;
         box = { mid: b.centerWorld, size: b.maximumWorld.subtract(b.minimumWorld) };
       }
-      fit(box, direction().negate());
+      fit(box ?? bounds, direction().negate());
     },
     // 逐帧更新当前导航模式。
     update(dt, rotating) {

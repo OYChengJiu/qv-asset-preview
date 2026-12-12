@@ -6,6 +6,16 @@ import { workerResult } from '../../shared/preview-worker.js';
 
 const localUrl = url => new URL(url, document.baseURI).href;
 
+// Rhino3dmLoader 保留模型的原始坐标和单位名。页面单位只适用于图纸。
+const rhinoCentimeters = {
+  Angstroms: 1e-8, Nanometers: 1e-7, Microns: 1e-4, Millimeters: .1, Centimeters: 1,
+  Decimeters: 10, Meters: 100, Dekameters: 1000, Hectometers: 1e4, Kilometers: 1e5,
+  Megameters: 1e8, Gigameters: 1e11, Microinches: 2.54e-6, Mils: .00254,
+  Inches: 2.54, Feet: 30.48, Yards: 91.44, Miles: 160934.4,
+  PrinterPoints: 2.54 / 72, PrinterPicas: 2.54 / 6, NauticalMiles: 185200,
+  AstronomicalUnits: 1.495978707e13, LightYears: 9.4607304725808e17, Parsecs: 3.085677581491367e18,
+};
+
 // 在独立线程离散化 STEP 曲面，切换预览时回收建模内核。
 function convertStep(file, signal) {
   signal.throwIfAborted();
@@ -121,6 +131,8 @@ export async function convertExtraModel(file, format, signal) {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
   signal.throwIfAborted();
   const glb = await new GLTFExporter().parseAsync(root, { binary: true });
-  return { glb, warnings: format === '3dm' && root.userData.warnings?.length
+  const unit = root.userData.settings?.modelUnitSystem?.name?.replace(/^UnitSystem_/, '');
+  const centimetersPerUnit = format === '3dm' ? rhinoCentimeters[unit] : undefined;
+  return { glb, centimetersPerUnit, warnings: format === '3dm' && root.userData.warnings?.length
     ? ['部分 Rhino 对象无法转换，已显示文件中可读取的几何。'] : [] };
 }

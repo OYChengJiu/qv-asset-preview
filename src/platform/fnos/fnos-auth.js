@@ -24,6 +24,12 @@ function filePath(path) {
     supportsPreview(path);
 }
 
+// 手动选择和授权返回都使用文件管理器的固定预览入口。
+export function previewURL(path) {
+  if (!filePath(path)) throw new Error('请选择支持预览的飞牛文件。');
+  return entry + '?' + new URLSearchParams({path});
+}
+
 // 读取预览启动时的参数。
 export function readLaunch() {
   const url = new URL(location.href);
@@ -42,7 +48,7 @@ export function readLaunch() {
     return {path: '', valid: false, error: '授权返回信息已过期，请从飞牛文件管理重新打开文件。'};
   }
   sessionStorage.removeItem(pendingKey);
-  history.replaceState(null, '', entry + '?' + new URLSearchParams({path: saved.path}));
+  history.replaceState(null, '', previewURL(saved.path));
   return {path: saved.path, valid: true, cancelled: result.status !== 'success'};
 }
 

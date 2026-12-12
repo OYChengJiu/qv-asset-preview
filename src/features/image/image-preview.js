@@ -1,3 +1,17 @@
+import { decodedImageFormats, extension } from '../../app/preview-formats.js';
+import { workerResult } from '../../shared/preview-worker.js';
+
+// 包内贴图和独立图片共用解码器，浏览器原生支持的图片保留原文件。
+export async function decodeImageFile(file, signal) {
+  const format = extension(file.name);
+  if (!decodedImageFormats.has(format)) return file;
+  const worker = new Worker(new URL('./image-decode.worker.js', import.meta.url), { type: 'module' });
+  const { image } = await workerResult(worker, { file, format }, signal);
+  const decoded = new File([image], file.name + '.png', { type: 'image/png' });
+  decoded.sourceName = file.name;
+  return decoded;
+}
+
 // 管理图片预览及其缩放和平移状态。
 export function createImagePreview() {
   const $ = id => document.getElementById(id);
@@ -10,7 +24,7 @@ export function createImagePreview() {
   function transform() {
     image.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + scale + ')';
     const ratio = image.naturalWidth && image.clientWidth ? image.naturalWidth / image.clientWidth : 1;
-    $('zoom-label').textContent = Math.round(scale * ratio * 100) + '%';
+    $('zoom-label').textContent = Math.round(scale / ratio * 100) + '%';
   }
   // 恢复图片的初始视图。
   function reset() {
@@ -35,10 +49,8 @@ export function createImagePreview() {
     try {
       if (decodedImageFormats.has(format)) {
         decoding = new AbortController();
-        const worker = new Worker(new URL('./image-decode.worker.js', import.meta.url), { type: 'module' });
-        const result = await workerResult(worker, { file, format }, decoding.signal);
+        file = await decodeImageFile(file, decoding.signal);
         if (!isCurrent()) return false;
-        file = result.image;
       }
       url = URL.createObjectURL(file);
       image.src = url;
@@ -88,6 +100,4 @@ export function createImagePreview() {
   picture.onlostpointercapture = () => { drag = null; };
   return { open, clear, reset, resize() { if (ready) transform(); } };
 }
-import { decodedImageFormats, extension } from '../../app/preview-formats.js';
-import { workerResult } from '../../shared/preview-worker.js';
 

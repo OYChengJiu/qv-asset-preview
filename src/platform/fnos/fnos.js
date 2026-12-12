@@ -42,7 +42,7 @@ function mapReference(args) {
 }
 
 // 整理需要读取的外部资源引用。
-async function references(file, ext, geometryOnly) {
+export async function references(file, ext, geometryOnly) {
   if (!['obj', 'gltf', 'mtl'].includes(ext)) return [];
   if (ext === 'gltf') {
     const gltf = JSON.parse(await file.text());
@@ -113,12 +113,24 @@ async function checkFileResponse(response) {
     throw new FnOSFailure('GATEWAY_IDENTITY', '当前飞牛登录状态已失效，请回到飞牛桌面重新登录并打开文件。');
 }
 
-// 以流的形式打开飞牛上的 Unity 资源包。
-export async function openFnOSPackageStream(path, signal) {
+// 小包仅在当前预览期间缓存压缩数据。重新读取时仍由飞牛核验权限和文件版本。
+export async function openFnOSPackageSource(path, signal, cache) {
   try {
-    const response = await request('file', path, signal);
+    const response = await request('file', path, signal, cache.blob && cache.etag);
+    if (response.status === 304 && cache.blob) return cache.blob;
     await checkFileResponse(response);
     if (!response.body) throw new FnOSFailure('NETWORK', '未收到 Unity 资源包的数据。');
+    const etag = response.headers.get('etag');
+    if (cache.etag && cache.etag !== etag) {
+      await response.body.cancel();
+      throw new FnOSFailure('CHANGED', '资源包已更新，请重新打开资源包。');
+    }
+    cache.etag = etag;
+    const size = Number(response.headers.get('content-length'));
+    if (etag && size > 0 && size <= 64 * 1024 * 1024 && !response.headers.has('content-encoding')) {
+      cache.blob = await response.blob();
+      return cache.blob;
+    }
     return response.body;
   } catch (error) {
     if (signal.aborted || error instanceof FnOSFailure) throw error;
@@ -165,7 +177,9 @@ async function readAsset(target, budget, required, signal, previous) {
     const blob = await new Response(body).blob();
     budget.total += blob.size;
     const name = target.split('/').pop(), ext = name.split('.').pop().toLowerCase();
-    const file = new File([blob], name, {type: imageMime[ext] || ''});
+    // 没有源文件时间时不把本次下载时间误报为素材修改时间。
+    const lastModified = Date.parse(response.headers.get('last-modified')) || 0;
+    const file = new File([blob], name, {type: imageMime[ext] || '', lastModified});
     Object.defineProperty(file, 'webkitRelativePath', {value: target.slice(1)});
     nasSelection.set(file, {target, budget, etag: response.headers.get('etag')});
     return file;

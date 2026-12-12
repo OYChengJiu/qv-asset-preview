@@ -316,7 +316,8 @@ export class InspectionFloor extends MaterialPluginBase {
         float t = smoothstep(prismFloor.z - prismFloor.w, prismFloor.z + prismFloor.w, gl_FragCoord.x);
         float visibility = mix(step(prismFloor.y, 1.5), step(prismFloor.x, 1.5), t);
         if (visibility <= 0.0) discard;
-        gl_FragColor.a *= visibility;
+        // 接收面只画直射光被遮挡的部分，保留底层网格和舞台背景。
+        gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - shadow) * gl_FragColor.a * visibility);
       `
     } : null;
   }

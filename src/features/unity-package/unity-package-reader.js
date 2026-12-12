@@ -1,9 +1,13 @@
-// 只保留归档头、路径名和文件夹标记。
-// 资源内容可能超过浏览器内存，因此始终按流处理，避免转换成字符串。
+// 默认只扫描清单。预览时按 GUID 分块保留选中的正文，其他资源仍按流跳过。
 const MiB = 1024 * 1024
 export const packageLimits = Object.freeze({
   compressed: 4 * 1024 * MiB,
   expanded: 16 * 1024 * MiB,
+  extracted: 256 * MiB,
+  previewEdge: 512,
+  previewBytes: 256 * 1024,
+  previews: 512,
+  totalPreviewBytes: 8 * MiB,
   members: 500000,
   assets: 120000,
   pathBytes: 16 * 1024,
@@ -19,6 +23,17 @@ const invalid = message => new PackageError(message)
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const headerDecoder = new TextDecoder('utf-8')
 const ascii = new TextDecoder('latin1')
+
+function requestedGuids(guids) {
+  if (guids === undefined) return null
+  if (!Array.isArray(guids) || guids.length > packageLimits.assets) throw invalid('待提取的 GUID 列表无效或超过 12 万项。')
+  const requested = new Set()
+  for (const guid of guids) {
+    if (typeof guid !== 'string' || !/^[0-9a-f]{32}$/i.test(guid)) throw invalid('待提取的 Unity 资源 GUID 无效。')
+    requested.add(guid.toLowerCase())
+  }
+  return requested
+}
 
 // 将路径字节解码为文本。
 function utf8(bytes) {
@@ -115,6 +130,16 @@ class TarReader {
     })
     return result
   }
+  // 避免按归档头中声明的长度一次分配整个文件，截断的成员也只占用已读部分。
+  async blob(size) {
+    const parts = []
+    while (size > 0) {
+      const length = Math.min(MiB, size)
+      parts.push(new Blob([await this.bytes(length)]))
+      size -= length
+    }
+    return parts.length === 1 ? parts[0] : new Blob(parts)
+  }
   // 检查归档终止块之后的数据。
   async finish() {
     // 读取到 gzip 尾部，因为截断错误可能在 tar 结束标记之后才出现。
@@ -202,8 +227,59 @@ async function isFolderMeta(reader, size) {
   return found
 }
 
+const pngCrc = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0)
+  return value
+})
+
+// 核对 PNG 文件头、像素范围和各数据块的校验码，扫描清单时不解码像素。
+function validPreview(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+      view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) return false
+  const width = view.getUint32(16), height = view.getUint32(20)
+  if (!width || !height || Math.max(width, height) > packageLimits.previewEdge) return false
+  const depths = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] }
+  if (!depths[bytes[25]]?.includes(bytes[24]) || bytes[26] || bytes[27] || bytes[28] > 1) return false
+  let data = false
+  for (let start = 8; start + 12 <= bytes.length;) {
+    const length = view.getUint32(start)
+    const end = start + 8 + length
+    if (end + 4 > bytes.length) return false
+    let crc = 0xffffffff
+    for (let i = start + 4; i < end; i++) crc = pngCrc[(crc ^ bytes[i]) & 255] ^ (crc >>> 8)
+    if ((~crc >>> 0) !== view.getUint32(end)) return false
+    const type = ascii.decode(bytes.subarray(start + 4, start + 8))
+    if ((type === 'IHDR' && start !== 8) || type === 'acTL') return false
+    if (type === 'IDAT' && length) data = true
+    if (type === 'IEND') return data && !length && end + 4 === bytes.length
+    start = end + 4
+  }
+  return false
+}
+
+// preview.png 可能先于 pathname 出现。单独记录，避免孤立缩略图增加资源数量或改变目录顺序。
+async function readPreview(reader, previews, guid, size) {
+  const { byGuid } = previews
+  if (byGuid.has(guid)) {
+    byGuid.set(guid, null)
+    return reader.consume(size)
+  }
+  if (byGuid.size >= packageLimits.assets || previews.count >= packageLimits.previews) return reader.consume(size)
+  byGuid.set(guid, null)
+  if (size < 58 || size > packageLimits.previewBytes || previews.bytes + size > packageLimits.totalPreviewBytes)
+    return reader.consume(size)
+  // 损坏的图片也计入扫描预算，避免反复分配和校验。
+  previews.bytes += size
+  const bytes = await reader.bytes(size)
+  if (validPreview(bytes)) {
+    byGuid.set(guid, new Blob([bytes], { type: 'image/png' }))
+    previews.count++
+  }
+}
+
 // 汇总资源路径并生成浏览器目录。
-function manifest(records, recognized) {
+function manifest(records, recognized, includeGuids, previews) {
   if (!recognized && records.size === 0) throw invalid('未找到 Unity 导出包的 GUID 目录和 pathname 清单。')
   const warnings = []
   const paths = new Set()
@@ -212,14 +288,18 @@ function manifest(records, recognized) {
   let folderCharacters = 0
   let noPath = 0
   let duplicates = 0
-  for (const record of records.values()) {
+  for (const [guid, record] of records) {
     if (!record.path || record.conflictingPath) {
       noPath++
       continue
     }
     if (paths.has(record.path)) duplicates++
     paths.add(record.path)
-    entries.push({ path: record.path, directory: !!record.directory, size: record.size ?? null })
+    const entry = { path: record.path, directory: !!record.directory, size: record.size ?? null }
+    if (includeGuids) entry.guid = guid
+    const preview = previews?.get(guid)
+    if (preview && !entry.directory && entry.size !== null) entry.preview = preview
+    entries.push(entry)
     // 交给界面前先统计不重复的上级路径。
     // 遇到已知目录即可停止向上查找，因为它的上级也已经登记。
     let end = record.directory ? record.path.length : record.path.lastIndexOf('/')
@@ -249,8 +329,11 @@ function manifest(records, recognized) {
 }
 
 // 遍历解压后的归档条目。
-async function readTar(reader) {
+async function readTar(reader, includeGuids, requested, includePreviews) {
   const records = new Map()
+  const files = requested && new Map()
+  const previews = includePreviews && !requested ? { byGuid: new Map(), bytes: 0, count: 0 } : null
+  let extracted = 0
   const globalPax = Object.create(null)
   let nextPax = Object.create(null)
   let longName = ''
@@ -266,7 +349,17 @@ async function readTar(reader) {
       }
       await reader.finish()
       // 若 tar 中确实没有条目，查看器可正常显示空列表。
-      const result = manifest(records, recognized || members === 0)
+      const result = manifest(records, recognized || members === 0, includeGuids, previews?.byGuid)
+      if (requested) {
+        // pathname 和文件夹标记可能排在正文之后，必须读完整个归档才能确认。
+        for (const guid of requested) {
+          const record = records.get(guid)
+          if (!record?.path || record.conflictingPath || record.directory || !files.has(guid)) {
+            throw invalid('所选 Unity 资源正文缺失、路径无效或为文件夹，请重新打开资源包。')
+          }
+        }
+        result.files = files
+      }
       if (singleEndBlock) result.warnings.push('TAR 仅包含一个结束块，已读取至压缩流末尾。')
       return result
     }
@@ -291,16 +384,24 @@ async function readTar(reader) {
       longName = ''
       const match = /^([0-9a-f]{32})\/(asset\.meta|asset|pathname)\/?$/i.exec(tarPath)
       const regular = type === 0 || type === 48 || type === 55
-      if (match && (regular || (type === 53 && match[2] === 'asset'))) {
+      const preview = previews && regular && /^([0-9a-f]{32})\/preview\.png$/i.exec(tarPath)
+      if (preview) {
+        await readPreview(reader, previews, preview[1].toLowerCase(), size)
+      } else if (match && (regular || (type === 53 && match[2] === 'asset'))) {
         recognized = true
         const guid = match[1].toLowerCase()
+        const selected = requested?.has(guid)
         const record = records.get(guid) || {}
         records.set(guid, record)
         if (records.size > packageLimits.assets) throw invalid('Unity 资产数量超过 12 万个。')
+        if (selected && match[2] === 'pathname' && size > packageLimits.pathBytes) {
+          throw invalid('所选 Unity 资源的项目路径超过 16 KiB。')
+        }
         if (match[2] === 'pathname' && size <= packageLimits.pathBytes) {
           pathBytes += size
           if (pathBytes > packageLimits.totalPathBytes) throw invalid('项目路径总长度超过 32 MiB。')
           const item = projectPath(await reader.bytes(size))
+          if (!item && selected) throw invalid('所选 Unity 资源的项目路径无效。')
           if (item) {
             if (record.path && record.path !== item.path) record.conflictingPath = true
             record.path = item.path
@@ -309,6 +410,13 @@ async function readTar(reader) {
         } else if (match[2] === 'asset.meta') {
           const folder = await isFolderMeta(reader, size)
           record.directory ||= folder
+        } else if (match[2] === 'asset' && regular && selected) {
+          if (tarPath.endsWith('/')) throw invalid('所选 Unity 资源的 asset 路径无效。')
+          if (files.has(guid)) throw invalid('所选 Unity 资源的 GUID 包含重复的 asset 正文。')
+          extracted += size
+          if (extracted > packageLimits.extracted) throw invalid('所选 Unity 资源正文合计超过 256 MiB 预览上限。')
+          record.size = size
+          files.set(guid, await reader.blob(size))
         } else {
           if (match[2] === 'asset') {
             if (type === 53) record.directory = true
@@ -326,7 +434,9 @@ async function readTar(reader) {
 }
 
 // 解压并扫描 Unity 资源包。
-export async function scanUnityPackage(fileOrStream) {
+export async function scanUnityPackage(fileOrStream, { includeGuids = false, includePreviews = false, extractGuids, signal } = {}) {
+  signal?.throwIfAborted()
+  const requested = requestedGuids(extractGuids)
   if (typeof DecompressionStream !== 'function') throw invalid('此浏览器不支持流式 Gzip 解压，请更新浏览器。')
   let compressed = 0
   const source = typeof fileOrStream?.getReader === 'function' ? fileOrStream : fileOrStream?.stream()
@@ -341,11 +451,14 @@ export async function scanUnityPackage(fileOrStream) {
       controller.enqueue(chunk)
     },
   }))
-  const reader = new TarReader(bounded.pipeThrough(new DecompressionStream('gzip')))
+  const reader = new TarReader(bounded.pipeThrough(new DecompressionStream('gzip'), {signal}))
   try {
-    return await readTar(reader)
+    const result = await readTar(reader, includeGuids, requested, includePreviews)
+    signal?.throwIfAborted()
+    return result
   } catch (error) {
     void reader.reader.cancel().catch(() => {})
+    signal?.throwIfAborted()
     if (error instanceof PackageError || error?.name === 'AbortError') throw error
     throw invalid('Unity 包的 Gzip 数据无效、连接中断或下载不完整。')
   } finally {

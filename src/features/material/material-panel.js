@@ -7,6 +7,7 @@ import { createSurfaceControls } from './surface-controls.js';
 import { createMorphPanel } from '../model/morph-panel.js';
 import { createAnimationPanel } from '../model/animation-panel.js';
 import { createLightingPanel } from '../model/lighting-panel.js';
+import { createTransformPanel } from '../model/transform-panel.js';
 
 const slots = {
   baseColor: '底色', metallic: '金属感', roughness: '粗糙度',
@@ -43,6 +44,7 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
   const animation = createAnimationPanel($('animation-panel'), onAnimationToggle, onAnimationImport);
   const tabs = [...panel.querySelectorAll('[role="tab"]')];
   const panes = tabs.map(tab => $(tab.getAttribute('aria-controls')));
+  const transformTab = tabs.indexOf($('transform-tab')), materialTab = tabs.indexOf($('maps-title'));
   const lightingTab = tabs.indexOf($('lighting-tab'));
   const renderFace = $('maps-render-face');
   const dialog = $('map-source'), message = $('maps-feedback');
@@ -65,7 +67,14 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
     el.append(new Option('不使用', ''), ...channels.slice(1).map(c => new Option(c.toUpperCase(), c)));
   }
   let busy = false, loadingSlot = '', assignment = null;
-  let activeTab = 0;
+  let activeTab = materialTab;
+  let previousTab = materialTab;
+  const transform = createTransformPanel(controls, enabled => {
+    if (enabled) {
+      previousTab = activeTab;
+      showTab(transformTab);
+    } else if (activeTab === transformTab) showTab(previousTab);
+  });
   const current = () => materials.find(m => m.id === activeId);
   // 切换检查器的选项卡。
   function showTab(index) {
@@ -77,7 +86,7 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
       panes[position].hidden = !selected;
     }
     panel.scrollTop = 0;
-    if (index === 0) refresh();
+    if (index === materialTab) refresh();
     if (index === lightingTab) refreshLighting();
   }
   for (const [index, tab] of tabs.entries()) {
@@ -87,10 +96,11 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
       event.preventDefault();
       const offset = key === 'ArrowLeft' ? -1 : 1;
-      const next = key === 'Home' ? 0 : key === 'End' ? tabs.length - 1
-        : (index + offset + tabs.length) % tabs.length;
-      showTab(next);
-      tabs[next].focus();
+      const visible = tabs.filter(item => !item.hidden);
+      const next = key === 'Home' ? visible[0] : key === 'End' ? visible.at(-1)
+        : visible[(visible.indexOf(tab) + offset + visible.length) % visible.length];
+      showTab(tabs.indexOf(next));
+      next.focus();
     };
   }
   const surfaceControls = createSurfaceControls({
@@ -142,24 +152,14 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
   function setOpen(open, focus = false) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    $('stage').classList.toggle('maps-open', open);
+    toggle.title = open ? '收起检查器' : '展开检查器';
+    toggle.setAttribute('aria-label', toggle.title);
     if (open) {
       document.dispatchEvent(new Event('prism:close-settings'));
-      document.dispatchEvent(new Event('prism:close-details'));
       refresh();
     }
     if (focus) (open ? $('maps-close') : toggle).focus();
   }
-  toggle.onclick = () => setOpen(true, true);
-  $('maps-close').onclick = () => setOpen(false, true);
-  document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || panel.hidden || e.defaultPrevented || document.querySelector('dialog[open]') ||
-        e.target.matches?.('[data-strength-value], #lighting-panel input[type="number"]') ||
-        !$('settings').hidden || !$('info-panel').hidden) return;
-    setOpen(false, true);
-    e.preventDefault();
-  }, true);
-
   // 获取用于识别当前材质的键。
   function materialKey(material) {
     const index = materials.findIndex(m => m.id === material.id);
@@ -318,7 +318,7 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
       row.browse.disabled = busy;
       row.reset.hidden = !map?.overridden;
       row.reset.disabled = busy;
-      if (!panel.hidden && activeTab === 0) refreshThumbnail(slot, row, material.id);
+      if (!panel.hidden && activeTab === materialTab) refreshThumbnail(slot, row, material.id);
       if (row.strength) {
         row.strength.refresh(map, busy ? '正在更新材质' : map.canAdjustStrength ? '' : missingMapHint[slot]);
       }
@@ -507,13 +507,19 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
     materialContent.hidden = true;
     morph.clear();
     animation.clear();
+    transform.attach(null);
+    tabs[transformTab].hidden = true;
     refreshLighting();
-    showTab(0);
+    showTab(materialTab);
   }
   // 接入模型预览及其可编辑材质。
   function attachModel(next, nextAsset) {
     // 白模一出来就能调形态键，贴图在后台继续加载。
     sceneViewer = next;
+    const model = nextAsset.kind === 'model';
+    transform.attach(model ? next : null);
+    tabs[transformTab].hidden = !model;
+    showTab(materialTab);
     morph.attach(next);
     animation.attach(next, nextAsset);
     toggle.hidden = false;
@@ -521,7 +527,6 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
   // 打开灯光设置面板。
   function openLighting() {
     if (!sceneViewer) return;
-    setOpen(true);
     showTab(lightingTab);
     tabs[lightingTab].focus();
   }
@@ -559,6 +564,6 @@ export function createMaterialPanel(controls, onLightingChange, onAnimationToggl
     materialContent.hidden = !materials.length;
     refresh();
   }
-  return { attachModel, attach, detach, openLighting, refreshLighting, refreshAnimation: animation.refresh };
+  return { setOpen, attachModel, attach, detach, openLighting, refreshLighting, refreshAnimation: animation.refresh };
 }
 

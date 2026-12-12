@@ -1,7 +1,7 @@
 const abortError = signal => signal?.reason ?? new DOMException('已取消读取 Unity 包。', 'AbortError')
 
 /* 扫描本地文件、Blob 或已授权下载的响应流。 */
-export function inspectUnityPackage(fileOrStream, signal) {
+export function inspectUnityPackage(fileOrStream, signal, options = {}) {
   if (signal?.aborted) return Promise.reject(abortError(signal))
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./unity-package.worker.js', import.meta.url), { type: 'module' })
@@ -42,7 +42,7 @@ export function inspectUnityPackage(fileOrStream, signal) {
     }
     try {
       if (fileOrStream instanceof Blob) {
-        worker.postMessage({ type: 'scan', source: fileOrStream })
+        worker.postMessage({ type: 'scan', source: fileOrStream, options })
       } else if (typeof fileOrStream?.getReader === 'function' && !fileOrStream.locked) {
         // 保留取消原始响应的入口，
         // 即使已转移的代理所在工作线程已经终止。
@@ -60,10 +60,10 @@ export function inspectUnityPackage(fileOrStream, signal) {
           },
         }, { highWaterMark: 0 })
         try {
-          worker.postMessage({ type: 'scan', source: transferable }, [transferable])
+          worker.postMessage({ type: 'scan', source: transferable, options }, [transferable])
         } catch (error) {
           if (error.name !== 'DataCloneError' && error.name !== 'TypeError') throw error
-          worker.postMessage({ type: 'stream' })
+          worker.postMessage({ type: 'stream', options })
         }
       } else {
         throw new Error('请选择 Unity 包或提供可读取的文件流。')

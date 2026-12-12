@@ -1,4 +1,5 @@
 import { icon } from '../../shared/icons.js';
+import { packageIcon } from '../unity-package/package-icon.js';
 import { isTextureFile } from './materials.js';
 import { fnOSFilePath, isFnOS, listModelDirectory, readFnOSTexture, readFnOSTexturePreview } from '../../platform/fnos/fnos.js';
 import { authorizeFnOSDirectory, pickFnOSTexture } from '../../platform/fnos/fnos-texture-picker.js';
@@ -9,7 +10,7 @@ const join = (path, name) => !name ? path : path ? path + '/' + name : name;
 const localPath = file => (file.webkitRelativePath || file.name).replaceAll('\\', '/');
 const collator = new Intl.Collator('zh-CN', {numeric: true});
 
-// 管理本机和飞牛贴图的选择流程。
+// 管理本机、飞牛和 Unity 资源包内贴图的选择流程。
 export function createTextureSource(onChoose) {
   const dialog = $('map-source'), input = $('map-file');
   const list = $('map-dir-list'), pathLabel = $('map-dir-path'), up = $('map-dir-up');
@@ -104,6 +105,56 @@ export function createTextureSource(onChoose) {
       const known = files;
       finish(signal => readNAS(path, signal, known));
     } else if (files.has(path)) finish(files.get(path));
+  }
+  // 列表使用清单和包内缩略图，点选时才提取原始贴图。
+  function showPackageTextures(owner) {
+    const signal = begin();
+    const search = $('map-package-search'), results = $('map-package-list'), status = $('map-package-page');
+    const prev = $('map-package-prev'), next = $('map-package-next'), pageSize = 50;
+    const counts = new Map();
+    const entries = owner.packageTextures.map(entry => {
+      counts.set(entry.path, (counts.get(entry.path) || 0) + 1);
+      return { entry, key: entry.path.normalize('NFC').toLowerCase() };
+    });
+    let items = entries, start = 0;
+    function drawPage() {
+      results.replaceChildren(...items.slice(start, start + pageSize).map(({ entry }) => {
+        const button = document.createElement('button'), label = document.createElement('span');
+        const path = document.createElement('small');
+        button.type = 'button';
+        button.dataset.packagePath = entry.path;
+        label.textContent = entry.path.slice(entry.path.lastIndexOf('/') + 1);
+        path.textContent = parent(entry.path) || '包根目录';
+        button.title = entry.path;
+        if (counts.get(entry.path) > 1) {
+          path.textContent += ' · ' + entry.guid;
+          button.title += ' · ' + entry.guid;
+        }
+        label.append(path);
+        button.append(packageIcon(entry, 'texture'), label);
+        // finish 会关闭对话框，读取任务的取消信号由材质面板管理。
+        button.onclick = () => finish(readSignal => owner.readPackageTexture(entry, readSignal));
+        return button;
+      }));
+      results.scrollTop = 0;
+      const end = Math.min(start + pageSize, items.length);
+      prev.hidden = next.hidden = items.length <= pageSize;
+      prev.disabled = start === 0;
+      next.disabled = end === items.length;
+      status.textContent = !items.length ? (entries.length ? '没有匹配的贴图' : '包内没有可用的贴图')
+        : items.length <= pageSize ? items.length + ' 张贴图' : (start + 1) + '–' + end + ' / ' + items.length + ' 张贴图';
+    }
+    search.value = '';
+    search.addEventListener('input', () => {
+      const term = search.value.trim().replaceAll('\\', '/').normalize('NFC').toLowerCase();
+      items = term ? entries.filter(item => item.key.includes(term)) : entries;
+      start = 0;
+      drawPage();
+    }, { signal });
+    prev.addEventListener('click', () => { start -= pageSize; drawPage(); }, { signal });
+    next.addEventListener('click', () => { start += pageSize; drawPage(); }, { signal });
+    signal.addEventListener('abort', () => results.replaceChildren(), { once: true });
+    drawPage();
   }
   // 把已知贴图和子目录补进目录列表。
   function addKnownFiles() {
@@ -252,7 +303,21 @@ export function createTextureSource(onChoose) {
     cancel();
     asset = nextAsset;
     slot = nextSlot;
-    nasPath = fnOSFilePath(asset.file);
+    const fromPackage = Array.isArray(asset.packageTextures);
+    nasPath = fromPackage ? '' : fnOSFilePath(asset.file);
+    $('map-source-title').textContent = (nasPath ? '选择 NAS ' : '指定') + label + '贴图';
+    $('map-from-nas').hidden = Boolean(nasPath) || !isFnOS();
+    $('map-directory').hidden = fromPackage;
+    $('map-package').hidden = !fromPackage;
+    const known = $('map-companions');
+    known.open = false;
+    if (fromPackage) {
+      known.hidden = true;
+      showPackageTextures(asset);
+      dialog.showModal();
+      if (matchMedia('(pointer: fine)').matches) $('map-package-search').focus();
+      return;
+    }
     base = parent(nasPath || localPath(asset.file));
     // FBX 和 Textures 常放在同一个素材目录下，从素材目录开始找贴图。
     const inFbxFolder = /^\/vol[0-9]+\/.+\/fbx\/[^/]+\.fbx$/i.test(nasPath);
@@ -264,8 +329,6 @@ export function createTextureSource(onChoose) {
       const path = nasPath ? fnOSFilePath(file) : localPath(file);
       if (path) files.set(path, file);
     }
-    const known = $('map-companions');
-    known.open = false;
     known.hidden = Boolean(nasPath) || !files.size || !base;
     $('map-file-list').replaceChildren(...[...files].map(([path, file]) => {
       const b = document.createElement('button');
@@ -274,8 +337,6 @@ export function createTextureSource(onChoose) {
       b.onclick = () => selectPath(path);
       return b;
     }));
-    $('map-source-title').textContent = (nasPath ? '选择 NAS ' : '指定') + label + '贴图';
-    $('map-from-nas').hidden = Boolean(nasPath) || !isFnOS();
     dialog.showModal();
     void load('');
   }

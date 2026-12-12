@@ -87,7 +87,7 @@ export async function loadImageTexture(file, scene, invertY, color = false, refe
       try { texture = new Texture(null, scene, {internalTexture: record.storage, invertY, gammaSpace: color}); }
       catch (error) { record.storage.dispose(); throw error; }
     }
-    texture.name = file.name || '手动贴图';
+    texture.name = file.sourceName || file.name || '手动贴图';
     texture.anisotropicFilteringLevel = 8;
     if (reference) for (const key of transform) {
       if (reference[key] !== undefined) texture[key] = reference[key];

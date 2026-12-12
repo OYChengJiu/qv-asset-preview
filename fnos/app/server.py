@@ -449,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
         pass  # 请求日志应保护文件名，启动错误记录在应用生命周期日志中。
 
     # 写入响应的类型、长度和缓存头。
-    def headers_for(self, code, mime, size, *, cache="private, no-store", etag=None):
+    def headers_for(self, code, mime, size, *, cache="private, no-store", etag=None, modified=None):
         self.send_response(code)
         if code not in (204, 304):
             self.send_header("Content-Type", mime)
@@ -457,6 +457,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         if etag:
             self.send_header("ETag", etag)
+        if modified is not None:
+            self.send_header("Last-Modified", self.date_time_string(modified))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.end_headers()
@@ -497,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
                             query.get("folder", [""])[0], query.get("cursor", [""])[0], query.get("kind", ["texture"])[0]))
                     if rel == "api/companions":
                         return self.reply(200, material_companions(uid, asset))
-                    # 将 Unity 资源包传给工作线程，按流跳过资源正文。
+                    # 浏览器在工作线程中扫描资源包，按需读取选中的模型及贴图。
                     if asset.suffix.lower() == ".unitypackage":
                         if size > MAX_UNITY_PACKAGE:
                             fail("UNITY_PACKAGE_TOO_LARGE")
@@ -520,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                     validators = (v.strip().removeprefix("W/") for v in self.headers.get("If-None-Match", "").split(","))
                     if any(v in (etag, "*") for v in validators):
                         return self.headers_for(304, None, None, etag=etag)
-                    self.headers_for(200, "application/octet-stream", size, etag=etag)
+                    self.headers_for(200, "application/octet-stream", size, etag=etag, modified=info.st_mtime)
                     shutil.copyfileobj(source, self.wfile, 128 * 1024)
                 return
             static = (WWW / rel).resolve()

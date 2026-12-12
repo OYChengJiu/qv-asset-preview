@@ -28,7 +28,7 @@ const $ = (id) => document.getElementById(id);
 export function createSceneControls() {
   const stage = $('stage'),
     rail = $('scene-tools'),
-    nav = $('channel-rail'),
+    layouts = $('layout-switch'),
     toggle = $('scene-toggle');
   const uvPane = $('uv-pane'),
     modelPane = $('model-pane');
@@ -39,13 +39,12 @@ export function createSceneControls() {
   let viewer = null,
     uv = null,
     uvReady = false,
-    enabled = false,
     layout = 'model',
     committed = 'pbr',
     hover = null;
+  let updateTransformVisibility, unsubscribe;
 
-  const anchor = $('scene-info-anchor'),
-    panel = $('info-panel'),
+  const panel = $('info-panel'),
     details = $('info-toggle'),
     tip = $('scene-tip');
   const numbers = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
@@ -117,6 +116,7 @@ export function createSceneControls() {
     // 生成并显示对应控件的提示。
     function show(event, keyboard = false) {
       if (!keyboard && !acceptsHover(event)) return;
+      if (button.dataset.render && !button.dataset.disabledReason && !button.dataset.hint) return;
       hideTip();
       tipOwner = button;
       tipPoint = keyboard ? null : { x: event.clientX, y: event.clientY };
@@ -145,12 +145,6 @@ export function createSceneControls() {
     button.addEventListener('blur', () => hideTip(button));
   }
 
-  // 限制详情卡片高度以适合当前窗口。
-  function limitCardHeight() {
-    if (panel.hidden) return;
-    const space = details.getBoundingClientRect().top - stage.getBoundingClientRect().top - 14;
-    panel.style.maxHeight = Math.max(0, space) + 'px';
-  }
   const edgeAngle = $('edge-angle'), edgeStatus = $('edge-angle-status');
   let appliedAngle = 'source', angleRequest = 0;
   edgeAngle.onchange = async () => {
@@ -187,49 +181,18 @@ export function createSceneControls() {
         : '—';
     }
   }
-  // 切换详情卡片显示状态。
+  // 统计信息和通道列表共用左栏，不遮挡视口。
   function showDetails(show) {
-    if (panel.hidden === !show) return;
-    if (show) {
-      document.dispatchEvent(new Event('prism:close-settings'));
-      expanded(false);
-      preview(null);
-      fillDetails();
-    }
     panel.hidden = !show;
-    rail.classList.toggle('details-open', show);
     details.setAttribute('aria-expanded', String(show));
-    details.setAttribute('aria-label', show ? '关闭详情' : '详情');
-    details.replaceChildren(icon(show ? 'close' : 'info'));
-    limitCardHeight();
+    if (show) fillDetails();
   }
-  // 关闭场景检查器中的弹出层。
-  function closePopups() {
-    hideTip();
-    showDetails(false);
-    document.dispatchEvent(new Event('prism:close-settings'));
-  }
-  bindTip(details, '详情');
   details.onclick = () => showDetails(panel.hidden);
-  document.addEventListener('prism:close-details', () => {
-    hideTip();
-    showDetails(false);
-  });
-  document.addEventListener('pointerdown', (e) => {
-    if (!anchor.contains(e.target)) showDetails(false);
-    if (!rail.contains(e.target)) {
-      expanded(false);
-      hideTip();
-    }
-  });
-  new ResizeObserver(() => {
-    limitCardHeight();
-    placeTip();
-  }).observe(stage);
+  new ResizeObserver(placeTip).observe(stage);
 
   // 更新当前材质的通道遮罩状态。
   function updateMaskStatus() {
-    const message = enabled && (hover === 'comeMask' || committed === 'comeMask') ? maskHint : '';
+    const message = (hover === 'comeMask' || committed === 'comeMask') ? maskHint : '';
     if (maskStatus.textContent !== message) maskStatus.textContent = message;
   }
   // 将选中与悬停通道同步到查看器。
@@ -256,9 +219,14 @@ export function createSceneControls() {
     applyModes();
     for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.render === mode));
   }
-  for (const group of channels) {
-    const container = document.createElement('div');
+  const headings = ['渲染模式', '材质通道', '辅助视图'];
+  for (const [index, group] of channels.entries()) {
+    const container = document.createElement('details');
     container.className = 'channels';
+    container.open = true;
+    const heading = document.createElement('summary');
+    heading.append(icon('chevron'), headings[index]);
+    container.append(heading);
     for (const [key, label, glyph] of group) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -268,7 +236,7 @@ export function createSceneControls() {
       const span = document.createElement('span');
       span.className = 'channel-text';
       span.textContent = label;
-      b.append(icon(glyph), span);
+      b.append(icon(glyph), span, icon('check'));
       b.onpointerenter = (e) => {
         if (acceptsHover(e) && b.getAttribute('aria-disabled') !== 'true') preview(key);
       };
@@ -280,7 +248,8 @@ export function createSceneControls() {
       };
       b.onblur = () => preview(null);
       b.onclick = () => {
-        if (b.getAttribute('aria-disabled') !== 'true') choose(key);
+        if (b.getAttribute('aria-disabled') === 'true') return;
+        choose(key);
       };
       bindTip(b, label);
       modeButtons.push(b);
@@ -294,7 +263,8 @@ export function createSceneControls() {
     stage.dataset.layout = layout;
     uvPane.hidden = layout === 'model';
     modelPane.hidden = layout === 'uv';
-    for (const b of nav.querySelectorAll('[data-layout-mode]'))
+    updateTransformVisibility?.(Boolean(viewer) && layout !== 'uv');
+    for (const b of layouts.querySelectorAll('[data-layout-mode]'))
       b.setAttribute('aria-pressed', String(b.dataset.layoutMode === layout));
     if (viewer && layout !== 'model') {
       if (!uv) uv = createUVView({
@@ -311,48 +281,20 @@ export function createSceneControls() {
     }
     if (viewer && layout !== 'uv') viewer.resize();
   }
-  for (const b of nav.querySelectorAll('[data-layout-mode]')) {
+  for (const b of layouts.querySelectorAll('[data-layout-mode]')) {
     bindTip(b, b.getAttribute('aria-label'));
     b.onclick = () => setLayout(b.dataset.layoutMode);
   }
-  // 切换通道工具栏的展开状态。
-  function expanded(on) {
-    rail.classList.toggle('expanded', on);
-  }
-  // 从工具栏外移入信息按钮时，工具栏不会展开。
-  // 按钮的扩展命中区让已展开的工具栏在鼠标跨过 8 像素间隙时保持打开。
-  nav.onpointerenter = (e) => {
-    if (e.pointerType !== 'touch' && panel.hidden) expanded(true);
-  };
-  nav.onpointerleave = (e) => {
-    if (!anchor.contains(e.relatedTarget) && !nav.querySelector(':focus-visible')) expanded(false);
-    preview(null);
-  };
-  anchor.onpointerleave = (e) => {
-    if (!nav.contains(e.relatedTarget) && !nav.querySelector(':focus-visible')) expanded(false);
-  };
-  nav.onpointerdown = () => {
-    showDetails(false);
-    expanded(true);
-  };
-  nav.onfocusin = (e) => {
-    if (e.target.matches(':focus-visible') && panel.hidden) expanded(true);
-  };
-  nav.onfocusout = (e) => {
-    if (!nav.contains(e.relatedTarget) && !anchor.contains(e.relatedTarget) && !nav.matches(':hover'))
-      expanded(false);
-  };
-  // 连接场景检查列表与当前预览。
+  // 收起面板时保留已应用的通道和当前布局。
   function inspect(on) {
-    enabled = !!viewer && on;
+    const enabled = !!viewer && on;
     toggle.setAttribute('aria-pressed', String(enabled));
-    toggle.title = enabled ? '关闭场景查看器' : '打开场景查看器';
-    toggle.setAttribute('aria-label', toggle.title);
+    toggle.title = (enabled ? '收起' : '展开') + rail.getAttribute('aria-label');
     rail.hidden = !enabled;
-    closePopups();
-    expanded(false);
-    choose('pbr');
-    setLayout('model');
+    if (!enabled) {
+      hideTip();
+      preview(null);
+    }
   }
   // 刷新检查器使用的材质贴图。
   function refreshMaterialMaps(materialId) {
@@ -382,37 +324,21 @@ export function createSceneControls() {
     updateMaskStatus();
     if (!panel.hidden) fillDetails();
   }
-  toggle.onclick = () => inspect(!enabled);
-  document.addEventListener('keydown', (e) => {
-    if (
-      e.key !== 'Escape' ||
-      e.defaultPrevented ||
-      !$('settings').hidden ||
-      document.querySelector('dialog[open]')
-    )
-      return;
-    if (!panel.hidden) {
-      showDetails(false);
-      details.focus();
-      hideTip();
-      e.preventDefault();
-    } else if (!tip.hidden) {
-      hideTip();
-      e.preventDefault();
-    } else if (enabled && !document.fullscreenElement) {
-      inspect(false);
-      toggle.focus();
-      e.preventDefault();
-    }
-  });
   return {
+    setOpen: inspect,
+    onTransformVisibilityChange(callback) {
+      updateTransformVisibility = callback;
+      callback(Boolean(viewer) && layout !== 'uv');
+    },
     // 接入新资产并更新检查器。
     asset(next) {
       if (uvReady) {
         uv.setMeshes([]);
         uvReady = false;
       }
+      unsubscribe?.();
       viewer = next;
+      unsubscribe = viewer?.onTransformChange(() => { if (!panel.hidden) fillDetails(); });
       angleRequest++;
       edgeAngle.value = appliedAngle = 'source';
       edgeStatus.textContent = '';
@@ -420,6 +346,11 @@ export function createSceneControls() {
       $('edge-controls').hidden = !viewer?.getEdgePreview();
       pendingMaterialId = null;
       toggle.disabled = !viewer;
+      layouts.hidden = !viewer;
+      $('view-actions').hidden = !viewer;
+      const stats = viewer?.getStats();
+      $('asset-stats').textContent = stats
+        ? '顶点  ' + numbers.format(stats.vertices) + '     三角面  ' + numbers.format(stats.triangles) : '';
       const shapes = modeButtons.find((b) => b.dataset.render === 'shapes');
       const geometries = viewer?.getStats().geometries ?? 0;
       const disabled = geometries <= 1;
@@ -434,6 +365,9 @@ export function createSceneControls() {
         shapes.removeAttribute('aria-description');
       }
       inspect(false);
+      choose('pbr');
+      setLayout('model');
+      showDetails(Boolean(viewer) && stage.clientHeight >= 810);
       refreshMaterialMaps();
     },
     refreshMaterialMaps,
@@ -449,7 +383,7 @@ export function createSceneControls() {
       if (!viewer) return;
       const button = modeButtons.find((b) => b.dataset.render === mode);
       if (!button || button.getAttribute('aria-disabled') === 'true') return;
-      if (!enabled) inspect(true);
+
       refreshMaterialMaps(materialId);
       choose(mode);
     },
@@ -462,6 +396,5 @@ export function createSceneControls() {
     fitUV() {
       if (layout !== 'model') uv?.fit();
     },
-    closePopups,
   };
 }

@@ -4,10 +4,13 @@ import { isFnOS, readFnOSTexture } from './fnos.js';
 const app = isFnOS() ? fnOSClient() : null;
 const appName = 'prismstudio';
 const callback = '/app/prismstudio/pick_texture.html';
-const options = {
+const fileOptions = {
   directory: false,
-  accept: ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp'],
   sidebarGroup: ['myFiles', 'otherShare', 'favorites', 'external', 'remote', 'team', 'storage'],
+};
+const textureOptions = {
+  ...fileOptions,
+  accept: ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp'],
 };
 
 // 点击前就开始查找宿主，因为打开网页选择器需要用户刚触发的操作。
@@ -47,8 +50,8 @@ function waitForCallback(popup, state, method, signal) {
           (params.has('appName') && result.appName !== appName)) return;
       if (result.status === 'cancel') return cancel();
       if (result.status === 'success' && method === 'authorizeUserFile') return finish(resolve, true);
-      if (result.status !== 'success' || result.path?.length !== 1) {
-        return finish(reject, new Error('飞牛未能返回一张已授权的图片，请重新选择。'));
+      if (result.status !== 'success' || !Array.isArray(result.path) || result.path.length !== 1) {
+        return finish(reject, new Error('飞牛未能返回单个已授权文件，请重新选择。'));
       }
       finish(resolve, result.path[0]);
     }
@@ -59,10 +62,10 @@ function waitForCallback(popup, state, method, signal) {
   });
 }
 
-// 向飞牛请求选择图片或授权指定路径。
-async function requestPath(signal, directoryToAuthorize = null) {
+// 向飞牛请求选择单个文件或授权指定路径。
+async function requestPath(signal, { directoryToAuthorize, texture } = {}) {
   const method = directoryToAuthorize ? 'authorizeUserFile' : 'pickUserFile';
-  const params = directoryToAuthorize ? {path: directoryToAuthorize} : options;
+  const params = directoryToAuthorize ? {path: directoryToAuthorize} : texture ? textureOptions : fileOptions;
   // 在 SDK 查找网页宿主期间，同步预留弹出窗口。
   const popup = app.isWeb && host !== 'bridge' ? window.open('about:blank', '_blank', 'popup,width=920,height=680') : null;
   try {
@@ -72,7 +75,7 @@ async function requestPath(signal, directoryToAuthorize = null) {
       const state = [...crypto.getRandomValues(new Uint8Array(20))].map(n => n.toString(16).padStart(2, '0')).join('');
       const url = new URL(await untilAbort(app.buildAppAuthUrl(method,
         {appName, ...params, state, redirectUri: callback}), signal));
-      if (url.origin !== location.origin) throw new Error('请通过同一飞牛桌面的文件管理重新打开模型。');
+      if (url.origin !== location.origin) throw new Error('请通过同一飞牛桌面的文件管理重新打开预览。');
       if (popup.closed || signal?.aborted) return null;
       popup.location.replace(url.href);
       return await waitForCallback(popup, state, method, signal);
@@ -82,22 +85,28 @@ async function requestPath(signal, directoryToAuthorize = null) {
     let result;
     try {
       const response = directoryToAuthorize ? app.authorizeUserFile(directoryToAuthorize)
-        : app.pickUserFile({...options, multiple: false, title: '选择一张纹理贴图'});
+        : app.pickUserFile({...params, multiple: false, title: texture ? '选择一张纹理贴图' : '选择预览素材'});
       result = await untilAbort(response, signal);
     } catch (error) {
       if (signal?.aborted || !app.isWeb) throw error;
       host = 'route';
-      throw new Error('飞牛文件选择器未能打开。再次点击可通过系统授权页选择图片。');
+      throw new Error('飞牛文件选择器未能打开。再次点击可通过系统授权页选择文件。');
     }
     if (!result) return null;
     if (result.code !== 0) throw new Error('飞牛文件选择器返回 ' + result.code + (result.msg ? ' · ' + result.msg : ''));
     if (directoryToAuthorize) return result.data === true || (Array.isArray(result.data) && result.data.includes(directoryToAuthorize));
     if (!result.data?.length) return null;
-    if (!Array.isArray(result.data) || result.data.length !== 1) throw new Error('请每次选择一张纹理贴图。');
+    if (!Array.isArray(result.data) || result.data.length !== 1) throw new Error('请每次选择一个文件。');
     return result.data[0];
   } finally {
     if (popup && !popup.closed) popup.close();
   }
+}
+
+// 素材选择不限制宿主的扩展名列表，交给预览入口统一校验。
+export function pickFnOSAsset(signal) {
+  if (!app || signal?.aborted) return null;
+  return requestPath(signal);
 }
 
 // 读取用户从飞牛选择的贴图。
@@ -105,7 +114,7 @@ export async function pickFnOSTexture(signal, readFile = readFnOSTexture) {
   if (signal?.aborted) return null;
   if (!app) throw new Error('请从飞牛文件管理打开预览后选择 NAS 图片。');
   try {
-    const path = await requestPath(signal);
+    const path = await requestPath(signal, {texture: true});
     return path && !signal?.aborted ? await readFile(path, signal) : null;
   } catch (error) {
     if (signal?.aborted) return null;
@@ -117,7 +126,7 @@ export async function pickFnOSTexture(signal, readFile = readFnOSTexture) {
 export async function authorizeFnOSDirectory(path, signal) {
   if (!app || !path || signal.aborted) return false;
   try {
-    return Boolean(await requestPath(signal, path));
+    return Boolean(await requestPath(signal, {directoryToAuthorize: path}));
   } catch (error) {
     if (signal.aborted) return false;
     throw error;

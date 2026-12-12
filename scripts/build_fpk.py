@@ -15,8 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRY = "preview.html"
 ENTRY_URL = "/app/prismstudio/" + ENTRY
 PICKER_CALLBACK = "pick_texture.html"
-UNITY_ENTRY = "/app/prismstudio/unity-package"
-MAIN_FILE_TYPES = {"fbx", "obj", "glb", "gltf", "sbsar", "spsm", "png", "jpg", "jpeg", "webp", "bmp", "avif", "gif",
+MAIN_FILE_TYPES = {"unitypackage", "fbx", "obj", "glb", "gltf", "sbsar", "spsm", "png", "jpg", "jpeg", "webp", "bmp", "avif", "gif",
                    "3dm", "3ds", "3mf", "amf", "stl", "step", "stp",
                    "tga", "dds", "psd", "hdr", "exr", "wav", "ogg", "mp3", "flac", "midi", "mid"}
 
@@ -81,14 +80,17 @@ def build(fnpack, dist, result):
             assert installed.get("checksum") == hashlib.md5(data).hexdigest()
             if installed.get("display_name") != "QV素材预览":
                 raise ValueError("Incorrect App Center display name")
-            if installed.get("desktop_applaunchname") or installed.get("ctl_stop") != "true":
+            if installed.get("desktop_applaunchname") != "prismstudio.main" or installed.get("ctl_stop") != "true":
                 raise ValueError("Unexpected App Center launch target or disabled service controls")
             if installed.get("appname") != "prismstudio" or installed.get("desktop_uidir") != "ui":
                 raise ValueError("Incorrect package identity or file association directory")
             with tarfile.open(fileobj=io.BytesIO(data)) as inner:
                 config = json.load(inner.extractfile("ui/config"))
                 entries = config[".url"]
-                if any(entry.get("icon") != "images/icon_{0}.png" for entry in entries.values()):
+                if set(entries) != {"prismstudio.main"}:
+                    raise ValueError("Expected one shared fnOS desktop and file entry")
+                main = entries["prismstudio.main"]
+                if main.get("icon") != "images/icon_{0}.png":
                     raise ValueError("Incorrect fnOS entry icon")
                 for size, filename in ((64, "ICON.PNG"), (256, "ICON_256.PNG")):
                     icon = outer.extractfile(filename).read()
@@ -96,20 +98,15 @@ def build(fnpack, dist, result):
                     assert struct.unpack(">II", icon[16:24]) == (size, size)
                     assert inner.extractfile(f"ui/images/icon_{size}.png").read() == icon
                 assert inner.extractfile("www/qv_icon.png").read() == outer.extractfile("ICON.PNG").read()
-                if any(entry.get("title") != "QV素材预览" for entry in entries.values()):
+                if main.get("title") != "QV素材预览":
                     raise ValueError("Incorrect fnOS entry display name")
-                main = entries["prismstudio.main"]
-                if main["url"] != ENTRY_URL or main.get("allUsers") is not True:
-                    raise ValueError("Incorrect fnOS file association entry")
-                if any(entry.get("noDisplay") is not True for entry in entries.values()):
-                    raise ValueError("Every entry must be hidden from the fnOS desktop")
+                if main.get("noDisplay", False) is not False or main.get("allUsers") is not True:
+                    raise ValueError("The fnOS desktop shortcut must be visible to all users")
+                if (main.get("type") != "iframe" or main.get("url") != ENTRY_URL
+                        or main.get("gatewayPrefix") != "/app/prismstudio" or main.get("gatewaySocket") != "app.sock"):
+                    raise ValueError("Incorrect fnOS desktop and file entry target")
                 if set(main.get("fileTypes", [])) != MAIN_FILE_TYPES:
                     raise ValueError("Preview file associations differ from the expected set")
-                unity = entries["prismstudio.unitypackage"]
-                if (unity.get("fileTypes") != ["unitypackage"] or unity.get("allUsers") is not True or
-                        unity.get("url") != UNITY_ENTRY or unity.get("gatewayPrefix") != UNITY_ENTRY or
-                        unity.get("gatewaySocket") != main.get("gatewaySocket")):
-                    raise ValueError("Incorrect dedicated Unity package association")
                 if "trim.file.userAccess" not in resources.get("api-scope", []):
                     raise ValueError("Missing fnOS file-manager automatic authorization scope")
                 index = inner.extractfile("www/index.html").read()

@@ -105,6 +105,20 @@ class AccessTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             s.authorize_fd(1000, self.file)
 
+    # 桌面、应用中心和文件管理共用一个入口，避免重复图标或打开方式。
+    def test_desktop_shortcut_and_file_associations_share_preview_entry(self):
+        lines = (module.parents[1] / "manifest").read_text(encoding="utf-8").splitlines()
+        manifest = dict(map(str.strip, line.split("=", 1)) for line in lines if "=" in line)
+        config = module.parent / manifest["desktop_uidir"] / "config"
+        entries = json.loads(config.read_text(encoding="utf-8"))[".url"]
+        self.assertEqual(set(entries), {"prismstudio.main"})
+        entry = entries[manifest["desktop_applaunchname"]]
+        self.assertIs(entry.get("noDisplay", False), False)
+        self.assertIs(entry["allUsers"], True)
+        self.assertEqual(entry["type"], "iframe")
+        self.assertEqual(entry["url"], "/app/prismstudio/preview.html")
+        self.assertIn("unitypackage", entry["fileTypes"])
+
     # 核对外部文件允许范围与应用关联类型。
     def test_external_direct_file_types_match_registered_open_with_types(self):
         config = json.loads((module.parent / "ui/config").read_text(encoding="utf-8"))
@@ -197,6 +211,8 @@ class AccessTests(unittest.TestCase):
                 with contextlib.closing(http.client.HTTPConnection(*server.server_address, timeout=3)) as conn:
                     conn.request("GET", "/app/prismstudio/" + rel, headers={"If-None-Match": tag} if tag else {})
                     res = conn.getresponse()
+                    if res.status == 200 and res.getheader("Content-Type") == "application/octet-stream" and rel.startswith("api/file?"):
+                        self.assertTrue(res.getheader("Last-Modified"))
                     return res.status, res.getheader("ETag"), res.getheader("Cache-Control"), res.read()
             try:
                 url = "api/file?path=/vol1/" + self.file.name
@@ -234,8 +250,9 @@ class AccessTests(unittest.TestCase):
                 self.assertEqual(get(url, new_tag)[0], 403)
                 self.assertEqual(get(preview_url)[0], 403)
                 self.assertIn("immutable", get("assets/viewer-Abc4uY8_.js")[2])
-                # 旧地址仍然读取固定文件，并且保留启动或授权的查询参数。
+                # 桌面直达、文件打开、授权回调和旧地址均能访问固定文件。
                 for rel, body in (
+                    ("preview.html", b"entry"),
                     ("preview.html?path=%2Fvol1%2Fmodel.fbx", b"entry"),
                     ("preview_v10.html?path=%2Fvol1%2Fmodel.fbx", b"entry"),
                     ("pick_texture.html?state=test", b"picker"),

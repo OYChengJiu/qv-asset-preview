@@ -121,7 +121,7 @@ export async function modelSource(primary, entries, signal) {
   const files = Array.from(entries || []);
   const warnings = [];
   const format = extension(file.name);
-  let header, fallbackJoints = [];
+  let header, centimetersPerUnit, fallbackJoints = [];
   if (extraModelFormats.has(format) || format === 'fbx' || format === 'obj') {
     try {
       const converted = ['fbx', 'obj', '3ds'].includes(format)
@@ -130,6 +130,7 @@ export async function modelSource(primary, entries, signal) {
       signal.throwIfAborted();
       file = new File([converted.glb], 'converted.glb');
       header = await gltfHeader(file);
+      centimetersPerUnit = converted.centimetersPerUnit;
       warnings.push(...converted.warnings);
     } catch (error) {
       if (format !== 'fbx' || signal.aborted) throw error;
@@ -147,6 +148,7 @@ export async function modelSource(primary, entries, signal) {
       file = new File([JSON.stringify(rig.doc)], 'skeleton.gltf');
       header = { doc: rig.doc, binStart: 0 };
       fallbackJoints = rig.joints;
+      centimetersPerUnit ??= rig.centimetersPerUnit;
     } else if (header.error) throw header.error;
   }
   const { doc, binStart } = header ?? await gltfHeader(file);
@@ -195,7 +197,7 @@ export async function modelSource(primary, entries, signal) {
     throw new Error('找不到唯一的模型依赖 ' + path + '。请打开包含模型与配套文件的目录。');
   }
   return {
-    file, first: staged ? whiteModel(file, doc, binStart) : file, staged, warnings, joints,
+    file, first: staged ? whiteModel(file, doc, binStart) : file, staged, warnings, joints, centimetersPerUnit,
     // 切换是否优先使用预览用文件。
     usePreviewFiles(files) {
       previewPaths = files?.map(file => ({ file, path: normalized(file.webkitRelativePath || file.name) })) ?? null;

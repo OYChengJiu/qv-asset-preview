@@ -92,7 +92,7 @@ function readSurface(mat, source) {
 
 // 判断材质是否具备可用的透明信息。
 function checkAlpha(value) {
-  if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('Alpha 和裁切阈值需在 0 到 1 之间。');
+  if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('不透明度和裁切阈值需在 0 到 1 之间。');
 }
 
 // 更新材质渲染使用的表面属性。

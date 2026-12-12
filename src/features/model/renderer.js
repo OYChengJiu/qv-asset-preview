@@ -3,17 +3,19 @@ import { createMorphControls } from './morph-controls.js';
 import { Engine } from '@babylonjs/core/Engines/engine.js';
 import { Constants } from '@babylonjs/core/Engines/constants.js';
 import { Layer } from '@babylonjs/core/Layers/layer.js';
+import { SelectionOutlineLayer } from '@babylonjs/core/Layers/selectionOutlineLayer.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import { Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { createNavigation } from './viewer-navigation.js';
+import { createTransformGizmo } from './transform-gizmo.js';
+import { createViewportGuides } from './viewport-guides.js';
 import { createTextureQuality, assetTextures } from './viewer-textures.js';
 import { createSceneLighting } from './scene-lighting.js';
+import { createGroundShadow } from './ground-shadow.js';
 import '@babylonjs/core/Engines/thinEngine.scissor.js';
 import { CubeTexture } from '@babylonjs/core/Materials/Textures/cubeTexture.js';
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
-import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder.js';
 import { CreateLineSystem } from '@babylonjs/core/Meshes/Builders/linesBuilder.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
 import '@babylonjs/core/Animations/animatable.js';
@@ -32,7 +34,7 @@ import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_iridescence.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_transmission.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/KHR_materials_volume.js';
 import '@babylonjs/loaders/glTF/2.0/Extensions/EXT_texture_webp.js';
-import { InspectionChannels, InspectionFloor, modeNumber } from './inspection-channels.js';
+import { InspectionChannels, modeNumber } from './inspection-channels.js';
 import { createWireComparison } from './inspection-wire.js';
 import { createTransparentOrder } from './transparent-order.js';
 import { createMaterialEditor, loadOriginalMasks } from '../material/material-editor.js';
@@ -45,9 +47,9 @@ const materialPath = mat => mat?._internalMetadata?.gltf?.pointers
   ?.find(path => /^\/materials\/\d+$/.test(path));
 
 // 用完整的节点层级区分同名骨骼，避免把动作误绑到另一个关节。
-function jointPath(node) {
+function jointPath(node, stop = null) {
   const names = [];
-  for (let item = node; item?.parent; item = item.parent) names.unshift(item.name);
+  for (let item = node; item?.parent && item.parent !== stop; item = item.parent) names.unshift(item.name);
   return JSON.stringify(names);
 }
 
@@ -96,39 +98,14 @@ function createBlendBackground(scene) {
   const context = texture.getContext();
   const x = size * .5, y = size * .49;
   const gradient = context.createRadialGradient(x, y, 0, x, y, Math.hypot(x, size - y));
-  gradient.addColorStop(0, '#252526');
-  gradient.addColorStop(.53, '#1f1f20');
-  gradient.addColorStop(1, '#151516');
+  gradient.addColorStop(0, '#51555b');
+  gradient.addColorStop(.66, '#393c42');
+  gradient.addColorStop(1, '#303238');
   context.fillStyle = gradient;
   context.fillRect(0, 0, size, size);
   texture.update();
   layer.texture = texture;
   return layer;
-}
-
-// 生成用于稳定模型落地感的接触阴影。
-function contactShadow(scene) {
-  const texture = new DynamicTexture('接触阴影', 128, scene, false);
-  const ctx = texture.getContext();
-  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(0,0,0,.48)');
-  grad.addColorStop(.5, 'rgba(0,0,0,.24)');
-  grad.addColorStop(1, 'transparent');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  texture.hasAlpha = true;
-  texture.update();
-  const mat = new StandardMaterial('阴影', scene);
-  mat.disableLighting = true;
-  mat.diffuseTexture = texture;
-  mat.opacityTexture = texture;
-  mat.disableDepthWrite = true;
-  const ground = CreateGround('地面阴影', { width: 1, height: 1 }, scene);
-  ground.material = mat;
-  ground.alphaIndex = -1;
-  ground.isPickable = false;
-  ground.setEnabled(false);
-  return ground;
 }
 
 // 初始化三维场景并提供查看器操作。
@@ -140,12 +117,12 @@ export function createViewer(canvas) {
   scene.useRightHandedSystem = true;
   scene.clearColor = new Color4(0, 0, 0, 0);
   const environment = CubeTexture.CreateFromPrefilteredData(studioEnvironment(), scene);
-  const lighting = createSceneLighting(scene, environment, detail => {
+  const { direct, ambient, ...lighting } = createSceneLighting(scene, environment, detail => {
     canvas.dispatchEvent(new CustomEvent('prism:environment', { bubbles: true, detail }));
   });
-  const shadow = contactShadow(scene);
+  const guides = createViewportGuides(scene, canvas);
   const inspection = { chosen: 0, hover: null, meshIds: new Map(), highlighted: -1, flash: null };
-  new InspectionFloor(shadow.material, inspection);
+  const shadow = createGroundShadow(scene, direct, ambient, inspection);
   let active = null;
   let animationIndex = 0;
   let textured = null;
@@ -153,6 +130,7 @@ export function createViewer(canvas) {
   let meshMaterials = new Map();
   let geometryMaterials = meshMaterials;
   let bounds = null;
+  let animatedBounds = null;
   let rotating = false;
   let disposed = false;
   let stats = null;
@@ -223,9 +201,51 @@ export function createViewer(canvas) {
     });
   }
   const quality = createTextureQuality(engine, canvas);
+  const transforms = createTransformGizmo(scene, refreshTransformBounds);
+  let selecting = false, directOutline, childOutline;
+  function makeOutline(name, color) {
+    const layer = new SelectionOutlineLayer(name, scene, {
+      outlineMethod: Constants.OUTLINELAYER_SAMPLING_OCTADIRECTIONAL,
+      mainTextureType: Constants.TEXTURETYPE_UNSIGNED_BYTE,
+      mainTextureFormat: Constants.TEXTUREFORMAT_RGBA,
+      useDepthOcclusion: false,
+    });
+    layer.outlineColor.set(...color);
+    layer.outlineThickness = 1 / engine.getHardwareScalingLevel();
+    // 线框视图也用实体生成遮罩，避免每条三角形边都被描亮。
+    layer.onBeforeRenderMainTextureObservable.add(() => {
+      if (!scene.forceWireframe) return;
+      scene.forceWireframe = false;
+      layer.mainTexture.onAfterUnbindObservable.addOnce(() => { scene.forceWireframe = true; });
+    });
+    return layer;
+  }
+  function clearOutlines() {
+    directOutline?.clearSelection();
+    childOutline?.clearSelection();
+  }
+  function updateOutline() {
+    clearOutlines();
+    const { own, descendants } = transforms.selectionParts;
+    inspection.highlighted = inspection.meshIds.get(own[0]) ?? -1;
+    if (descendants.length) {
+      childOutline ??= makeOutline('子物体轮廓', [.24, .65, 1]);
+      childOutline.addSelection(descendants);
+    }
+    if (own.length) {
+      directOutline ??= makeOutline('选中物体轮廓', [1, .58, .19]);
+      directOutline.addSelection(own);
+    }
+  }
   const navigation = createNavigation(scene, canvas, mesh => meshMaterials.has(mesh), mesh => {
-    inspection.highlighted = inspection.meshIds.get(mesh) ?? -1;
-  });
+    if (!transforms.root) {
+      inspection.highlighted = inspection.meshIds.get(mesh) ?? -1;
+      return;
+    }
+    if (!selecting) return;
+    transforms.selectMesh(mesh);
+    updateOutline();
+  }, transforms.hitsHandle, () => selecting);
   // 切换选中的材质检查通道。
   function setRenderMode(mode) {
     inspection.chosen = modeNumber[mode] ?? 0;
@@ -238,6 +258,7 @@ export function createViewer(canvas) {
   // 将当前画质应用到模型贴图。
   function refreshTextures() {
     if (!stats) return;
+    shadow.invalidate();
     const textures = assetTextures(new Set([...meshMaterials.values()].filter(Boolean)), scene);
     quality.replace(textures);
     const unique = new Map(textures.map(tex => [tex.getInternalTexture() || tex, tex]));
@@ -259,6 +280,36 @@ export function createViewer(canvas) {
       (mat?.alphaMode === Constants.ALPHA_ADD || mat?.alphaMode === Constants.ALPHA_MULTIPLY) && mat.needAlphaBlending());
     if (enabled) blendBackground ??= createBlendBackground(scene);
     if (blendBackground) blendBackground.isEnabled = enabled;
+    guides.setBlendBackground(enabled);
+  }
+  function modelBounds(meshes, joints, force = true) {
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (const mesh of meshes) {
+      mesh.computeWorldMatrix(force);
+      const box = mesh.getBoundingInfo().boundingBox;
+      min.minimizeInPlace(box.minimumWorld);
+      max.maximizeInPlace(box.maximumWorld);
+    }
+    // 只有骨架时用关节的世界坐标取景，保留当前骨骼层级和动画。
+    for (const joint of joints) {
+      joint.computeWorldMatrix(true);
+      const point = joint.getAbsolutePosition();
+      min.minimizeInPlace(point);
+      max.maximizeInPlace(point);
+    }
+    return { mid: min.add(max).scale(.5), size: max.subtract(min) };
+  }
+  function refreshTransformBounds() {
+    if (!stats) return;
+    const box = modelBounds(meshMaterials.keys(), standaloneJoints);
+    bounds.mid.copyFrom(box.mid);
+    bounds.size.copyFrom(box.size);
+    if (standaloneJoints.size && !bounds.size.lengthSquared()) bounds.size.set(1, 1, 1);
+    Object.assign(stats.dimensions, { width: box.size.x, height: box.size.y, length: box.size.z });
+    animatedBounds = null;
+    shadow.invalidate();
+    navigation.updateClipping();
   }
   // 将已准备的资产设为当前场景内容。
   function commit(asset, warnings, signal, unit, sourceMaps = null, jointIndices = null) {
@@ -272,31 +323,23 @@ export function createViewer(canvas) {
       }
     }
     if (!meshes.length && !joints.size) { asset.dispose(); throw new Error('模型中没有可显示的网格或骨架。'); }
-    let min = new Vector3(Infinity, Infinity, Infinity);
-    let max = new Vector3(-Infinity, -Infinity, -Infinity);
     const skeletons = new Set(meshes.map(mesh => mesh.skeleton).filter(Boolean));
     for (const skeleton of skeletons) skeleton.prepare(true);
-    for (const mesh of meshes) {
+    for (const mesh of meshes) if (mesh.skeleton) {
       mesh.computeWorldMatrix(true);
-      if (mesh.skeleton) mesh.refreshBoundingInfo(true);
-      const box = mesh.getBoundingInfo().boundingBox;
-      min = Vector3.Minimize(min, box.minimumWorld);
-      max = Vector3.Maximize(max, box.maximumWorld);
+      mesh.refreshBoundingInfo(true);
     }
-    // 只有骨架时用关节的世界坐标取景，保留当前骨骼层级和动画。
-    for (const joint of joints) {
-      joint.computeWorldMatrix(true);
-      const point = joint.getAbsolutePosition();
-      min = Vector3.Minimize(min, point);
-      max = Vector3.Maximize(max, point);
-    }
-    if (![...min.asArray(), ...max.asArray()].every(Number.isFinite)) {
+    const box = modelBounds(meshes, joints);
+    if (![...box.mid.asArray(), ...box.size.asArray()].every(Number.isFinite)) {
       asset.dispose(); throw new Error(meshes.length ? '网格坐标无效。' : '骨骼坐标无效。');
     }
     quality.replace([]);
     transparentOrder.reset();
     editor.clear();
     setSkeletonVisible(false);
+    selecting = false;
+    clearOutlines();
+    transforms.clear();
     active?.dispose();
     textured?.dispose();
     textured = null;
@@ -309,12 +352,12 @@ export function createViewer(canvas) {
     meshMaterials = new Map(meshes.map(mesh => [mesh, mesh.material]));
     geometryMaterials = new Map(meshMaterials);
     const used = new Set([...meshMaterials.values()].filter(Boolean));
-    const size = max.subtract(min);
-    const mid = min.add(max).scale(.5);
+    const { mid, size } = box;
     bounds = { size: joints.size && !size.lengthSquared() ? new Vector3(1, 1, 1) : size, mid };
-    shadow.position.set(mid.x, min.y - size.length() * .002, mid.z);
-    shadow.scaling.set(Math.max(size.x * 1.65, size.y * .5), 1, Math.max(size.z * 1.65, size.y * .62));
+    animatedBounds = null;
+    shadow.attach(meshes, bounds);
     navigation.setBounds(bounds);
+    guides.reset(bounds);
     inspection.hover = null;
     inspection.highlighted = -1;
     inspection.flash = null;
@@ -323,7 +366,6 @@ export function createViewer(canvas) {
       const edit = editor.register(mat, Boolean(sourceMaps), sourceMaps, sourceSurfaces.get(mat));
       edit.plugin = new InspectionChannels(mat, inspection, edit);
     }
-    shadow.setEnabled(meshes.length > 0);
     updateTransparency();
     const geometries = new Set(meshes.map(mesh => mesh.geometry || mesh.sourceMesh?.geometry || mesh));
     stats = {
@@ -389,6 +431,14 @@ export function createViewer(canvas) {
     updateTransparency();
     previous?.dispose();
   }
+  // 等本帧动画写完节点坐标再调整投影范围，暂停后沿用最后一帧，不改动取景边界。
+  scene.onBeforeRenderObservable.add(() => {
+    if (inspection.passMode === modeNumber.wireframe) return;
+    const visible = inspection.chosen <= modeNumber.raw || (inspection.hover ?? Infinity) <= modeNumber.raw;
+    const playing = active?.animationGroups[animationIndex]?.isPlaying;
+    if (visible && playing && meshMaterials.size) animatedBounds = modelBounds(meshMaterials.keys(), [], false);
+    shadow.update(animatedBounds ?? bounds, visible, playing);
+  });
   engine.runRenderLoop(() => {
     if (document.hidden || !canvas.clientWidth || !canvas.clientHeight) return;
     const flash = inspection.flash;
@@ -396,7 +446,7 @@ export function createViewer(canvas) {
       flash.opacity = .84 * Math.max(0, (flash.end - performance.now()) / 760) ** 2;
       if (flash.opacity === 0) inspection.flash = null;
     }
-    navigation.update(Math.min(60, engine.getDeltaTime()), rotating);
+    if (!transforms.isDragging()) navigation.update(Math.min(60, engine.getDeltaTime()), rotating);
     const wire = modeNumber.wireframe;
     const right = inspection.chosen, left = inspection.hover ?? right;
     const mixedWire = (left === wire) !== (right === wire);
@@ -421,8 +471,13 @@ export function createViewer(canvas) {
         scene.forceWireframe = false;
       }
     } else scene.render();
+    guides.update();
   });
-  const observer = new ResizeObserver(() => engine.resize());
+  function resize() {
+    engine.resize();
+    navigation.resize();
+  }
+  const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   return {
     // 加载模型并可先显示白模。
@@ -432,8 +487,11 @@ export function createViewer(canvas) {
       try {
         signal.throwIfAborted();
         rememberSurface(source.options.pluginOptions.gltf, sourceSurfaces);
+        const skinnedNodes = new WeakMap();
+        source.options.pluginOptions.gltf.onSkinLoaded = (node, mesh) => skinnedNodes.set(mesh, node);
         const asset = await LoadAssetContainerAsync(source.first, scene, source.options);
         const result = commit(asset, source.warnings, signal, /\.(gltf|glb)$/i.test(primary.name) ? 'm' : '模型单位', null, source.joints);
+        transforms.attach(asset, primary.name, source.centimetersPerUnit, skinnedNodes);
         if (!result.skeletonOnly && /\.fbx$/i.test(primary.name)) edgePreview = createEdgePreview([...meshMaterials.keys()], signal);
         if (!source.staged || result.skeletonOnly) { source.release(); return result; }
         // 先把几何交给界面显示。等白模出现在画面上，再由界面调用 finishMaterials 补贴图。
@@ -510,19 +568,58 @@ export function createViewer(canvas) {
       } catch (error) { asset.dispose(); throw error; }
       return commit(asset, warnings, signal, '模型单位', maps);
     },
-    fit: navigation.reset, resetCamera: navigation.reset, focusSelection: navigation.focusSelection,
-    setNavigationMode: navigation.setMode, setHDTextures: quality.set, getStats: () => stats,
+    fit: navigation.reset, resetCamera: navigation.reset,
+    focusSelection() {
+      if (!transforms.root) return navigation.focusSelection();
+      const node = transforms.selected;
+      if (!node || node === transforms.root) return navigation.focusSelection(bounds);
+      const parts = transforms.selectedMeshes;
+      navigation.focusSelection(parts.length ? modelBounds(parts, []) : bounds);
+    },
+    setNavigationMode(mode) {
+      transforms.releaseDrag();
+      navigation.setMode(mode);
+    },
+    setHDTextures: quality.set, getStats: () => stats,
     setRenderMode, setHoverMode, ...lighting, setSkeletonVisible,
+    getTransformState: transforms.getTransformState, onTransformChange: transforms.onTransformChange,
+    getTransformHistory: transforms.getTransformHistory,
+    undoTransform: transforms.undoTransform, redoTransform: transforms.redoTransform,
+    getTransformHierarchy: transforms.getTransformHierarchy,
+    setSelectionEnabled(enabled) {
+      if (selecting === enabled) return;
+      selecting = enabled;
+      if (!enabled) {
+        transforms.setTransformMode(null);
+        transforms.selectMesh(null);
+        clearOutlines();
+        inspection.highlighted = -1;
+      }
+    },
+    selectTransformNode(id) {
+      if (!selecting) return;
+      transforms.selectTransformNode(id);
+      updateOutline();
+    },
+    setTransformMode: transforms.setTransformMode, setTransformValue: transforms.setTransformValue,
+    selectTransformRoot() {
+      if (!selecting) return;
+      transforms.selectTransformRoot();
+      updateOutline();
+    },
     getEditableMaterials: editor.list, setMaterialMap: editor.setMap, setMaskChannel: editor.setChannel,
     getEditableMaterial: editor.material,
-    getMaterialBaseAlpha: editor.baseAlpha, setMaterialBaseAlpha: editor.setBaseAlpha,
+    getMaterialBaseAlpha: editor.baseAlpha,
+    setMaterialBaseAlpha(id, value) { editor.setBaseAlpha(id, value); shadow.invalidate(); },
     getMaterialSurface: editor.surface,
     // 更新当前材质的表面渲染属性。
     setMaterialSurface(id, patch) {
       editor.setSurface(id, patch);
+      shadow.invalidate();
       if (patch.surfaceType || patch.blendingMode) updateTransparency();
     },
-    getMaterialRenderFace: editor.renderFace, setMaterialRenderFace: editor.setRenderFace,
+    getMaterialRenderFace: editor.renderFace,
+    setMaterialRenderFace(id, value) { editor.setRenderFace(id, value); shadow.invalidate(); },
     getMaterialBaseColor: editor.baseColor, setMaterialBaseColor: editor.setBaseColor,
     getMaterialEmissiveColor: editor.emissiveColor, setMaterialEmissiveColor: editor.setEmissiveColor,
     // 在预览中短暂标出指定材质。
@@ -539,13 +636,17 @@ export function createViewer(canvas) {
     getInspectableEntries() { return [...meshMaterials].map(([mesh, material]) => ({ mesh, material })); },
     // 判断当前模型是否包含形态键。
     hasMorphTargets() { return [...meshMaterials.keys()].some(mesh => mesh.morphTargetManager?.numTargets > 0); },
-    listMorphGroups: morphs.list, setMorphWeight: morphs.setWeight,
+    listMorphGroups: morphs.list,
+    setMorphWeight(group, target, value) { morphs.setWeight(group, target, value); shadow.invalidate(); },
     // 更新被高亮显示的网格。
     setHighlightedMesh(mesh) {
       inspection.highlighted = inspection.meshIds.get(mesh) ?? -1;
     },
     // 取消尚未完成的加载。
-    cancel() { currentRequest?.abort(); },
+    cancel() {
+      currentRequest?.abort();
+      clearOutlines();
+    },
     // 打开或关闭线框视图。
     setWireframe(on) { setRenderMode(on ? 'wireframe' : 'pbr'); },
     // 切换模型自动旋转。
@@ -572,11 +673,11 @@ export function createViewer(canvas) {
         const candidates = new Set();
         for (const joint of joints) {
           // FBX 的预旋转和位移可能存放在骨骼的上级节点中。
-          for (let node = joint; node?.parent; node = node.parent) candidates.add(node);
+          for (let node = joint; node?.parent && node.parent !== transforms.root; node = node.parent) candidates.add(node);
         }
         const paths = new Map();
         for (const node of candidates) {
-          const path = jointPath(node);
+          const path = jointPath(node, transforms.root);
           paths.set(path, paths.has(path) ? null : node);
         }
         const added = [];
@@ -611,18 +712,25 @@ export function createViewer(canvas) {
           previous.stop(true);
         }
         animationIndex = index;
+        animatedBounds = null;
       }
       if (on) clip.play(true);
       else if (clip.isPlaying) clip.pause();
       morphs.pauseEdited(clip);
+      shadow.invalidate();
     },
     // 按显示区域调整渲染尺寸。
-    resize() { engine.resize(); },
+    resize,
     // 停止渲染并释放场景资源。
     dispose() {
       disposed = true;
       currentRequest?.abort();
       observer.disconnect();
+      directOutline?.dispose();
+      childOutline?.dispose();
+      transforms.dispose();
+      shadow.dispose();
+      guides.dispose();
       navigation.dispose();
       wireComparison?.dispose();
       transparentOrder.dispose();

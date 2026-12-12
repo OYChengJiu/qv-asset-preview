@@ -1,4 +1,5 @@
-import { grantAccess, readLaunch } from './fnos-auth.js';
+import { grantAccess, previewURL, readLaunch } from './fnos-auth.js';
+import { pickFnOSAsset } from './fnos-texture-picker.js';
 import { fileGrantCodes, isFnOS, loadFnOSSelection } from './fnos.js';
 import { extension, modelFormats } from '../../app/preview-formats.js';
 
@@ -19,12 +20,33 @@ const nasHint = {
 
 // 处理从飞牛文件管理发起的预览流程。
 export function createFnOSLaunch({ surface, feedback, note, modelProgress, importFiles, openPackage }) {
-  let launch, nasFile, request, revision = 0, lastFailure = '', grantDirectory = false;
+  let launch, nasFile, request, picker, revision = 0, lastFailure = '', grantDirectory = false;
   // 取消当前飞牛文件的读取。
   function cancel() {
     revision++;
     request?.abort();
+    picker?.abort();
   }
+  // 选择器取消或返回不支持的文件时，保留当前预览。
+  const openNas = $('open-nas');
+  openNas.hidden = !isFnOS();
+  openNas.onclick = async () => {
+    if (openNas.hidden || picker) return;
+    const controller = new AbortController();
+    picker = controller;
+    openNas.disabled = true;
+    try {
+      const path = await pickFnOSAsset(controller.signal);
+      if (!path || controller.signal.aborted) return;
+      location.assign(previewURL(path));
+      cancel();
+    } catch (error) {
+      if (!controller.signal.aborted) $('status').textContent = error.message;
+    } finally {
+      picker = null;
+      openNas.disabled = false;
+    }
+  };
   // 从当前飞牛路径提取文件名。
   function filename() { return launch.path?.split('/').pop() || ''; }
   // 更新当前预览标题。
@@ -118,7 +140,7 @@ export function createFnOSLaunch({ surface, feedback, note, modelProgress, impor
     const picked = event.target.files[0];
     if (picked) {
       if (launch?.valid && picked.name !== filename())
-        $('nas-detail').textContent = '请选择同名文件，或在帮助中心的「预览工具」中打开其他文件。';
+        $('nas-detail').textContent = '请选择同名文件，或通过顶部「打开文件」选择其他素材。';
       else importFiles([picked], picked);
     }
     event.target.value = '';

@@ -81,8 +81,8 @@ export function createSurfaceControls({ changeColor, changeAlpha, changeSurface 
     const clipping = currentSurface?.alphaClipping ?? false;
     const completelyClipped = clipping && currentAlpha < currentSurface.alphaCutoff;
     const message = !clipping ? '' : completelyClipped
-      ? '底色 A 低于裁切阈值，整个材质会被裁掉。要连续调透明度，关闭 Alpha Clipping。'
-      : '底色 A × 贴图 Alpha 低于 Threshold 的像素会被裁掉。';
+      ? '底色不透明度低于裁切阈值，整个材质将不可见。请降低阈值或关闭「透明裁切」。'
+      : '底色与贴图的不透明度相乘后，低于裁切阈值的像素将不可见。';
     alphaHint.hidden = !clipping;
     alphaHint.classList.toggle('maps-alpha-warning', completelyClipped);
     if (alphaHint.textContent !== message) alphaHint.textContent = message;

@@ -3,171 +3,314 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#1b1b1c" />
+    <meta name="theme-color" content="#202124" />
     <title>QV素材预览</title>
     <link rel="icon" href="./qv_icon.png" type="image/png" />
   </head>
   <body>
     <main id="stage" data-surface="none" data-layout="model" aria-label="资产预览区">
-      <div id="model-loading" class="model-loading" hidden>
-        <span role="status" id="model-loading-label"></span>
-        <progress id="model-loading-progress" aria-label="加载进度"></progress>
-      </div>
-      <div id="panes">
-        <div id="model-pane">
-          <canvas id="viewport" tabindex="0" aria-label="三维模型，拖动旋转，滚轮缩放"></canvas>
+      <header class="toolbar">
+        <div class="toolbar-start">
+          <div class="brand" hidden><img src="./qv_icon.png" width="24" height="24" alt=""><span>QV素材预览</span></div>
+          <div class="toolbar-group file-actions">
+            <button id="open" title="打开文件" aria-label="打开文件"><i data-i="fileOpen"></i><span>打开文件</span></button>
+            <button id="open-folder" title="打开文件夹" aria-label="打开文件夹"><i data-i="folder"></i><span>打开文件夹</span></button>
+            <button id="open-nas" title="从飞牛选择素材（含 Unity 资源包）" aria-label="打开飞牛文件" hidden><i data-i="nas"></i><span>飞牛文件</span></button>
+          </div>
         </div>
-        <div id="uv-pane" hidden>
-          <canvas id="uv-canvas" tabindex="0" aria-label="平面 UV 网格与材质贴图"></canvas>
-          <span id="uv-status" role="status"></span>
-          <select id="uv-select" aria-label="UV 网格与材质"></select>
+        <div class="toolbar-center">
+          <div id="layout-switch" class="layout-switch" role="group" aria-label="预览布局" hidden>
+            <button data-layout-mode="model" aria-label="三维模型" title="三维模型"><i data-i="cube"></i><span>模型</span></button>
+            <button data-layout-mode="split" aria-label="模型与 UV 分屏" title="模型与 UV 分屏"><i data-i="split"></i><span>分屏</span></button>
+            <button data-layout-mode="uv" aria-label="平面 UV 与贴图" title="平面 UV 与贴图"><i data-i="uv"></i><span>UV</span></button>
+          </div>
+          <div id="image-settings" hidden>
+            <button id="zoom-out" title="缩小" aria-label="缩小"><i data-i="minus"></i></button>
+            <output id="zoom-label">100%</output>
+            <button id="zoom-in" title="放大" aria-label="放大"><i data-i="plus"></i></button>
+            <button id="actual-size" title="实际大小">1:1</button>
+            <button id="image-fit" aria-label="适应窗口">适应<span>窗口</span></button>
+          </div>
         </div>
-      </div>
-      <section id="package-pane" aria-label="Unity 资源包内容" hidden></section>
-      <div id="picture" hidden><img id="preview-image" alt="材质或贴图预览" draggable="false" /></div>
-      <section id="audio-pane" aria-label="音频预览" hidden>
-        <div class="audio-player">
-          <span id="audio-detail"></span>
-          <h2 id="audio-name"></h2>
-          <audio id="preview-audio" controls preload="metadata" aria-label="音频播放器"></audio>
-        </div>
-      </section>
-      <button id="fullscreen" class="round fullscreen" aria-label="全屏预览" title="全屏预览">
-        <i data-i="expand"></i>
-      </button>
-
-      <div id="scene-tools" hidden>
-        <nav id="channel-rail" aria-label="场景查看器">
-          <div id="layout-switch" class="layout-switch" role="group" aria-label="预览布局">
-            <button data-layout-mode="model" aria-label="三维模型" title="三维模型">
-              <i data-i="cube"></i>
+        <div class="toolbar-end">
+          <div class="toolbar-group panel-switches">
+            <button id="scene-toggle" aria-controls="scene-tools" aria-label="场景通道" title="场景通道" aria-pressed="false" disabled hidden>
+              <i data-i="panelLeft"></i><span id="scene-toggle-label">通道</span>
             </button>
-            <button data-layout-mode="split" aria-label="模型与 UV 分屏" title="模型与 UV 分屏">
-              <i data-i="split"></i>
-            </button>
-            <button data-layout-mode="uv" aria-label="平面 UV 与贴图" title="平面 UV 与贴图">
-              <i data-i="texture"></i>
+            <button id="maps-toggle" type="button" aria-label="展开检查器" aria-expanded="false" aria-controls="maps-panel" title="展开检查器" hidden>
+              <i data-i="panelRight"></i><span>检查器</span>
             </button>
           </div>
-          <div id="channel-list"></div>
-        </nav>
-        <div id="scene-info-anchor">
-          <button id="info-toggle" class="round info-toggle" aria-label="详情" aria-controls="info-panel" aria-expanded="false">
-            <i data-i="info"></i>
-          </button>
-          <section id="info-panel" class="popover info-panel" aria-labelledby="details-heading" hidden>
-            <h2 id="details-heading">场景信息</h2>
-            <dl>
-              <dt>形状</dt><dd data-stat="geometries">—</dd>
-              <dt>材质</dt><dd data-stat="materials">—</dd>
-              <dt>纹理</dt><dd data-stat="textures">—</dd>
-            </dl>
-            <h3>维度</h3>
-            <dl>
-              <dt>高度</dt><dd data-stat="height">—</dd>
-              <dt>长度</dt><dd data-stat="length">—</dd>
-              <dt>宽度</dt><dd data-stat="width">—</dd>
-            </dl>
-            <div id="edge-controls" hidden>
-              <label for="edge-angle">锐边处理</label>
-              <select id="edge-angle">
-                <option value="source">按模型设置</option>
-                <option value="15">按角度补充 · 15°</option><option value="30">按角度补充 · 30°</option>
-                <option value="45">按角度补充 · 45°</option><option value="60">按角度补充 · 60°</option>
-              </select>
-              <small id="edge-angle-status" role="status"></small>
-            </div>
-          </section>
-        </div>
-      </div>
-      <button id="maps-toggle" type="button" aria-label="展开材质检查器" aria-expanded="false" aria-controls="maps-panel" title="材质检查器" hidden>
-        <i data-i="texture"></i>
-      </button>
-      <aside id="maps-panel" aria-label="场景检查器" hidden>
-        <div class="maps-heading">
-          <div class="maps-tabs" role="tablist" aria-label="检查器选项">
-            <button id="maps-title" type="button" role="tab" aria-controls="maps-material-panel" aria-selected="true">材质检查器</button>
-            <button id="morph-tab" type="button" role="tab" aria-controls="morph-panel" aria-selected="false" tabindex="-1">形态键</button>
-            <button id="animation-tab" type="button" role="tab" aria-controls="animation-panel" aria-selected="false" tabindex="-1">动画</button>
-            <button id="lighting-tab" type="button" role="tab" aria-controls="lighting-panel" aria-selected="false" tabindex="-1">渲染</button>
+          <div class="toolbar-group utilities">
+            <button id="settings-toggle" aria-label="预览设置" aria-expanded="false" title="预览设置"><i data-i="gear"></i></button>
+            <button id="help-toggle" aria-label="帮助中心" title="帮助中心 (Ctrl+H)"><i data-i="help"></i></button>
+            <button id="fullscreen" aria-label="全屏预览" title="全屏预览"><i data-i="expand"></i></button>
           </div>
-          <button id="maps-close" type="button" aria-label="收起检查器" title="收起检查器"><i data-i="chevron"></i></button>
         </div>
-        <div id="maps-material-panel" role="tabpanel" aria-labelledby="maps-title">
-          <p id="maps-material-state" class="inspector-empty" role="status">正在准备材质…</p>
-          <div id="maps-material-content" hidden>
-            <label class="material-field" for="maps-material">
-              <i data-i="matcap" aria-hidden="true"></i><span>当前材质</span><select id="maps-material"></select>
+      </header>
+      <div class="workspace">
+        <aside id="scene-tools" aria-label="场景通道" hidden>
+          <div class="editor-heading"><i data-i="layers"></i><span id="scene-tools-title">场景通道</span><button id="scene-close" title="收起场景通道" aria-label="收起场景通道"><i data-i="chevron"></i></button></div>
+          <nav id="channel-rail" aria-label="场景查看器"><div id="channel-list"></div></nav>
+          <section id="scene-hierarchy" aria-label="场景层级" hidden>
+            <label class="hierarchy-search">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></svg>
+              <input type="search" id="hierarchy-search" placeholder="搜索对象" aria-label="搜索场景对象" autocomplete="off" spellcheck="false">
             </label>
-            <section aria-labelledby="surface-inputs-title">
-              <h3 id="surface-inputs-title" class="maps-section-title">表面输入</h3>
-              <div id="maps-slots"></div>
-            </section>
-            <div id="mask-channels" role="group" aria-label="ComeMask 显示通道" hidden></div>
-            <fieldset id="mask-routing" hidden>
-              <legend>ComeMask 通道分配</legend>
-              <label>预设<select id="mask-preset">
-                <option value="hdrp">Unity HDRP Mask Map</option>
-                <option value="metal">Unity 金属度 / 平滑度</option>
-                <option value="inspect">仅检查遮罩</option>
-                <option value="custom" disabled>自定义</option>
-              </select></label>
-              <label>金属感<select data-route="metallic" aria-label="金属感来源通道"></select></label>
-              <label>遮挡<select data-route="ao" aria-label="遮挡来源通道"></select></label>
-              <div class="mask-route-row"><select id="mask-surface-type" aria-label="粗糙度或平滑度">
-                <option value="smoothness">平滑度</option><option value="roughness">粗糙度</option>
-              </select><select data-route="roughness" aria-label="粗糙度或平滑度来源通道"></select></div>
-              <p>单独指定的通道贴图优先。</p>
-            </fieldset>
-            <section id="maps-surface-options" aria-labelledby="surface-options-title">
-              <h3 id="surface-options-title" class="maps-section-title">表面选项</h3>
-              <label class="maps-surface-field" for="maps-surface-type">
-                <span>Surface Type</span>
-                <select id="maps-surface-type" disabled>
-                  <option value="opaque">Opaque</option>
-                  <option value="transparent">Transparent</option>
+            <div id="hierarchy-tree" role="tree" aria-label="场景对象"></div>
+            <p id="hierarchy-empty" role="status" hidden></p>
+          </section>
+          <div id="scene-info-anchor">
+            <button id="info-toggle" aria-controls="info-panel" aria-expanded="false">
+              <i data-i="info"></i><span>场景信息</span><i data-i="chevron"></i>
+            </button>
+            <section id="info-panel" aria-label="场景信息" hidden>
+              <dl>
+                <dt>形状</dt><dd data-stat="geometries">—</dd>
+                <dt>材质</dt><dd data-stat="materials">—</dd>
+                <dt>纹理</dt><dd data-stat="textures">—</dd>
+              </dl>
+              <h3>维度</h3>
+              <dl>
+                <dt>高度</dt><dd data-stat="height">—</dd>
+                <dt>长度</dt><dd data-stat="length">—</dd>
+                <dt>宽度</dt><dd data-stat="width">—</dd>
+              </dl>
+              <div id="edge-controls" hidden>
+                <label for="edge-angle">锐边处理</label>
+                <select id="edge-angle">
+                  <option value="source">按模型设置</option>
+                  <option value="15">按角度补充 · 15°</option><option value="30">按角度补充 · 30°</option>
+                  <option value="45">按角度补充 · 45°</option><option value="60">按角度补充 · 60°</option>
                 </select>
-              </label>
-              <label class="maps-surface-field" id="maps-blend-field" for="maps-blending-mode" hidden>
-                <span>Blending Mode</span>
-                <select id="maps-blending-mode" disabled>
-                  <option value="alpha">Alpha</option>
-                  <option value="premultiply">Premultiply</option>
-                  <option value="additive">Additive</option>
-                  <option value="multiply">Multiply</option>
-                </select>
-              </label>
-              <label class="maps-surface-field" for="maps-render-face">
-                <span>Render Face</span>
-                <select id="maps-render-face" disabled>
-                  <option value="front">Front</option>
-                  <option value="back">Back</option>
-                  <option value="both">Both</option>
-                </select>
-              </label>
-              <label class="maps-surface-field" for="maps-alpha-clipping">
-                <span>Alpha Clipping</span>
-                <input id="maps-alpha-clipping" type="checkbox" disabled>
-              </label>
-              <div class="maps-surface-field maps-threshold" id="maps-threshold-field" hidden>
-                <label for="maps-alpha-cutoff">Threshold</label>
-                <input id="maps-alpha-cutoff-range" type="range" min="0" max="1" step="0.01" aria-label="Alpha Clip Threshold" disabled>
-                <input id="maps-alpha-cutoff" type="number" min="0" max="1" step="any" inputmode="decimal" aria-describedby="maps-alpha-hint" disabled>
+                <small id="edge-angle-status" role="status"></small>
               </div>
-              <p id="maps-alpha-hint" class="maps-alpha-hint" aria-live="polite" hidden></p>
             </section>
-            <p id="maps-feedback" role="status"></p>
+          </div>
+        </aside>
+        <div class="work-area">
+          <div class="asset-bar">
+            <div class="asset-tab">
+              <button id="package-back" type="button" aria-label="返回资源包" hidden><i data-i="chevron"></i><span>返回资源包</span></button>
+              <span id="asset-icon"><i data-i="cube"></i></span>
+              <span id="audio-directory" hidden></span>
+              <span id="asset-name">素材预览</span>
+              <select id="asset-select" aria-label="当前预览" hidden></select>
+              <span id="sample-badge" hidden>示例</span>
+            </div>
+            <div id="layers-section" hidden>
+              <select id="material-channel" aria-label="材质通道" title="材质通道"></select>
+            </div>
+            <div id="audio-actions" class="toolbar-group" hidden>
+              <div id="audio-navigation" role="group" aria-label="切换音频" hidden>
+                <button id="audio-previous" title="上一个音频" aria-label="上一个音频"><i data-i="chevron"></i></button>
+                <span id="audio-index"></span>
+                <button id="audio-next" title="下一个音频" aria-label="下一个音频"><i data-i="chevron"></i></button>
+              </div>
+              <button id="audio-details-toggle" aria-controls="audio-details" aria-expanded="true" title="音频详情" aria-label="音频详情"><i data-i="panelRight"></i></button>
+            </div>
+            <div id="view-actions" class="toolbar-group" hidden>
+              <div id="transform-history" class="toolbar-group" role="group" aria-label="变换历史" hidden>
+                <button id="transform-undo" type="button" title="撤销变换 (Ctrl+Z)" aria-label="撤销变换" aria-keyshortcuts="Control+Z" disabled><i data-i="undo"></i></button>
+                <button id="transform-redo" type="button" title="重做变换 (Ctrl+Y)" aria-label="重做变换" aria-keyshortcuts="Control+Y" disabled><i data-i="redo"></i></button>
+              </div>
+              <button id="grid-toggle" title="地面网格" aria-label="地面网格" aria-pressed="true"><i data-i="grid"></i></button>
+              <button id="turn" title="自动旋转" aria-label="自动旋转" aria-pressed="false"><i data-i="orbit"></i></button>
+              <button id="frame" title="聚焦所选 (F)" aria-label="聚焦所选"><i data-i="frame"></i></button>
+              <button id="home-view" title="重置镜头视图 (Space)" aria-label="重置镜头视图"><i data-i="home"></i></button>
+            </div>
+          </div>
+          <div class="view-content">
+            <section id="welcome" hidden>
+              <i data-i="cube"></i>
+              <h1>拖入素材开始预览</h1>
+              <p>支持模型、材质、贴图、音频和 Unity 资源包</p>
+              <div class="recovery-buttons">
+                <button id="welcome-nas" hidden><i data-i="nas"></i>飞牛文件</button>
+                <button id="welcome-open"><i data-i="file"></i>本机文件</button>
+                <button id="open-sample">查看示例模型</button>
+              </div>
+            </section>
+            <div id="model-loading" class="model-loading" hidden>
+              <span role="status" id="model-loading-label"></span>
+              <progress id="model-loading-progress" aria-label="加载进度"></progress>
+            </div>
+            <div id="panes">
+              <div id="model-pane">
+                <canvas id="scene-grid" aria-hidden="true"></canvas>
+                <canvas id="scene-axes" aria-hidden="true"></canvas>
+                <canvas id="viewport" tabindex="0" aria-label="三维模型，拖动旋转，滚轮缩放"></canvas>
+                <div id="transform-tools" role="group" aria-label="模型变换工具" hidden>
+                  <button type="button" data-transform-mode="select" aria-label="选择" aria-controls="scene-hierarchy" title="开启选择模式" aria-pressed="false"><i data-i="pointer"></i></button>
+                  <button type="button" data-transform-mode="move" aria-label="移动" title="移动 · 按住 Ctrl 每步 1 厘米" aria-pressed="false" hidden><i data-i="move"></i></button>
+                  <button type="button" data-transform-mode="rotate" aria-label="旋转" title="旋转 · 按住 Ctrl 每步 5°" aria-pressed="false" hidden><i data-i="rotate"></i></button>
+                  <button type="button" data-transform-mode="scale" aria-label="缩放" title="缩放" aria-pressed="false" hidden><i data-i="scale"></i></button>
+                </div>
+              </div>
+              <div id="uv-pane" hidden>
+                <canvas id="uv-canvas" tabindex="0" aria-label="平面 UV 网格与材质贴图"></canvas>
+                <span id="uv-status" role="status"></span>
+                <select id="uv-select" aria-label="UV 网格与材质"></select>
+              </div>
+            </div>
+            <section id="package-pane" aria-label="Unity 资源包内容" hidden></section>
+            <div id="picture" hidden><img id="preview-image" alt="材质或贴图预览" draggable="false" /></div>
+            <section id="audio-pane" aria-label="音频预览" hidden>
+              <div class="audio-deck">
+                <audio id="preview-audio" preload="metadata"></audio>
+                <div id="audio-wave">
+                  <canvas id="audio-peaks" aria-hidden="true"></canvas>
+                  <canvas id="audio-played" aria-hidden="true"></canvas>
+                  <div id="audio-playhead"></div>
+                  <span id="audio-wave-note" role="status"></span>
+                  <button id="audio-center" title="播放" aria-label="播放音频"><i data-i="play"></i></button>
+                  <div id="audio-ruler" aria-hidden="true"></div>
+                </div>
+                <input id="audio-seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="播放进度">
+                <div class="audio-controls" role="group" aria-label="播放控制">
+                  <div class="audio-transport">
+                    <button id="audio-play" aria-label="播放" title="播放（空格）"><i data-i="play"></i></button>
+                    <button id="audio-back" title="后退 3 秒" aria-label="后退 3 秒"><i data-i="rewind"></i></button>
+                    <button id="audio-forward" title="前进 3 秒" aria-label="前进 3 秒"><i data-i="fastForward"></i></button>
+                    <button id="audio-mute" title="静音" aria-label="静音"><i data-i="volume"></i></button>
+                    <input id="audio-volume" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量">
+                  </div>
+                  <div class="audio-clock"><span id="audio-elapsed">00:00</span> / <span id="audio-duration"></span></div>
+                  <div class="audio-options">
+                    <button id="audio-loop" aria-pressed="false" title="循环播放" aria-label="循环播放"><i data-i="repeat"></i></button>
+                    <select id="audio-speed" aria-label="播放速度" title="播放速度">
+                      <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+                      <option value="1" selected>1×</option><option value="1.25">1.25×</option>
+                      <option value="1.5">1.5×</option><option value="2">2×</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <aside id="audio-details" aria-label="音频详情">
+                <div class="editor-heading"><i data-i="info"></i>详情<button id="audio-details-close" title="收起详情" aria-label="收起详情"><i data-i="chevron"></i></button></div>
+                <div class="audio-details-body">
+                  <div class="audio-thumbnail"><canvas id="audio-mini" aria-hidden="true"></canvas><span id="audio-format"></span></div>
+                  <h2 id="audio-name"></h2>
+                  <details open><summary>基础信息</summary><dl id="audio-file-info"></dl></details>
+                  <details open><summary>音频参数</summary><dl id="audio-stream-info"></dl></details>
+                </div>
+              </aside>
+            </section>
           </div>
         </div>
-        <div id="morph-panel" role="tabpanel" aria-labelledby="morph-tab" hidden></div>
-        <div id="animation-panel" role="tabpanel" aria-labelledby="animation-tab" hidden>
-          <div class="animation-actions"><button id="animation-add" type="button">添加动画</button></div>
-          <input id="animation-files" type="file" accept=".fbx" multiple hidden />
-          <p id="animation-import-status" class="inspector-empty" role="status" hidden></p>
-          <div id="animation-clips"></div>
-        </div>
-        <div id="lighting-panel" role="tabpanel" aria-labelledby="lighting-tab" hidden></div>
-      </aside>
+        <aside id="maps-panel" aria-label="场景检查器" hidden>
+          <div class="editor-heading inspector-heading"><i data-i="sliders"></i>检查器<button id="maps-close" type="button" aria-label="收起检查器" title="收起检查器"><i data-i="chevron"></i></button></div>
+          <div class="maps-heading">
+            <div class="maps-tabs" role="tablist" aria-label="检查器选项">
+              <button id="transform-tab" type="button" role="tab" aria-controls="transform-panel" aria-selected="false" tabindex="-1" hidden>变换</button>
+              <button id="maps-title" type="button" role="tab" aria-controls="maps-material-panel" aria-selected="true">材质</button>
+              <button id="morph-tab" type="button" role="tab" aria-controls="morph-panel" aria-selected="false" tabindex="-1">形态键</button>
+              <button id="animation-tab" type="button" role="tab" aria-controls="animation-panel" aria-selected="false" tabindex="-1">动画</button>
+              <button id="lighting-tab" type="button" role="tab" aria-controls="lighting-panel" aria-selected="false" tabindex="-1">渲染</button>
+            </div>
+          </div>
+          <div id="transform-panel" role="tabpanel" aria-labelledby="transform-tab" hidden>
+            <div class="transform-object">
+              <i data-i="cube"></i><span id="transform-object-name"></span>
+              <button id="transform-select-root" type="button" title="选中整个模型" hidden>选中整模</button>
+            </div>
+            <details id="transform-component" open>
+              <summary><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M9 11V3" stroke="#83bf79"/><path d="m9 11 7 4" stroke="#df8583"/><path d="m9 11-6 4" stroke="#82aee3"/></svg>Transform</summary>
+              <div id="transform-fields"></div>
+              <div class="transform-steps"><kbd>Ctrl</kbd><span>移动 1 厘米</span><span>旋转 5°</span></div>
+            </details>
+            <p id="transform-hint" class="inspector-empty"></p>
+          </div>
+          <div id="maps-material-panel" role="tabpanel" aria-labelledby="maps-title">
+            <p id="maps-material-state" class="inspector-empty" role="status">正在准备材质…</p>
+            <div id="shape-section" class="maps-surface-field" hidden>
+              <span>预览载体</span>
+              <div class="segmented" role="group" aria-label="预览载体">
+                <button data-shape="sphere">球体</button>
+                <button data-shape="cube">立方体</button>
+                <button data-shape="plane">平面</button>
+              </div>
+            </div>
+            <div id="maps-material-content" hidden>
+              <label class="material-field" for="maps-material">
+                <i data-i="matcap" aria-hidden="true"></i><span>当前材质</span><select id="maps-material"></select>
+              </label>
+              <details open>
+                <summary id="surface-inputs-title" class="maps-section-title">表面输入</summary>
+                <div id="maps-slots"></div>
+              </details>
+              <div id="mask-channels" role="group" aria-label="ComeMask 显示通道" hidden></div>
+              <fieldset id="mask-routing" hidden>
+                <legend>ComeMask 通道分配</legend>
+                <label>预设<select id="mask-preset">
+                  <option value="hdrp">Unity HDRP Mask Map</option>
+                  <option value="metal">Unity 金属度 / 平滑度</option>
+                  <option value="inspect">仅检查遮罩</option>
+                  <option value="custom" disabled>自定义</option>
+                </select></label>
+                <label>金属感<select data-route="metallic" aria-label="金属感来源通道"></select></label>
+                <label>遮挡<select data-route="ao" aria-label="遮挡来源通道"></select></label>
+                <div class="mask-route-row"><select id="mask-surface-type" aria-label="粗糙度或平滑度">
+                  <option value="smoothness">平滑度</option><option value="roughness">粗糙度</option>
+                </select><select data-route="roughness" aria-label="粗糙度或平滑度来源通道"></select></div>
+                <p>单独指定的通道贴图优先。</p>
+              </fieldset>
+              <details open id="maps-surface-options">
+                <summary id="surface-options-title" class="maps-section-title">表面选项</summary>
+                <label class="maps-surface-field" for="maps-surface-type">
+                  <span>表面类型</span>
+                  <select id="maps-surface-type" disabled>
+                    <option value="opaque">不透明</option>
+                    <option value="transparent">透明</option>
+                  </select>
+                </label>
+                <label class="maps-surface-field" id="maps-blend-field" for="maps-blending-mode" hidden>
+                  <span>混合模式</span>
+                  <select id="maps-blending-mode" disabled>
+                    <option value="alpha">标准透明</option>
+                    <option value="premultiply">预乘透明</option>
+                    <option value="additive">相加</option>
+                    <option value="multiply">相乘</option>
+                  </select>
+                </label>
+                <label class="maps-surface-field" for="maps-render-face">
+                  <span>渲染面</span>
+                  <select id="maps-render-face" disabled>
+                    <option value="front">正面</option>
+                    <option value="back">背面</option>
+                    <option value="both">双面</option>
+                  </select>
+                </label>
+                <label class="maps-surface-field" for="maps-alpha-clipping">
+                  <span>透明裁切</span>
+                  <input id="maps-alpha-clipping" type="checkbox" disabled>
+                </label>
+                <div class="maps-surface-field maps-threshold" id="maps-threshold-field" hidden>
+                  <label for="maps-alpha-cutoff">裁切阈值</label>
+                  <input id="maps-alpha-cutoff-range" type="range" min="0" max="1" step="0.01" aria-label="透明裁切阈值" aria-describedby="maps-alpha-hint" disabled>
+                  <input id="maps-alpha-cutoff" type="number" min="0" max="1" step="any" inputmode="decimal" aria-describedby="maps-alpha-hint" disabled>
+                </div>
+                <p id="maps-alpha-hint" class="maps-alpha-hint" aria-live="polite" hidden></p>
+              </details>
+              <p id="maps-feedback" role="status"></p>
+            </div>
+          </div>
+          <div id="morph-panel" role="tabpanel" aria-labelledby="morph-tab" hidden></div>
+          <div id="animation-panel" role="tabpanel" aria-labelledby="animation-tab" hidden>
+            <div class="animation-actions"><button id="animation-add" type="button">添加动画</button></div>
+            <input id="animation-files" type="file" accept=".fbx" multiple hidden />
+            <p id="animation-import-status" class="inspector-empty" role="status" hidden></p>
+            <div id="animation-clips"></div>
+          </div>
+          <div id="lighting-panel" role="tabpanel" aria-labelledby="lighting-tab" hidden></div>
+        </aside>
+      </div>
+      <footer class="statusbar">
+        <span id="status" role="status" aria-live="polite">正在读取</span>
+        <span id="asset-stats"></span>
+        <span id="navigation-hint"></span>
+        <span id="version-number"></span>
+      </footer>
       <dialog id="animation-source" aria-labelledby="animation-source-title">
         <div class="maps-heading">
           <h2 id="animation-source-title">选择 NAS 动画</h2>
@@ -191,6 +334,17 @@
           <h2 id="map-source-title">指定贴图</h2>
           <button id="map-source-close" aria-label="关闭贴图选择"><i data-i="close"></i></button>
         </div>
+        <section id="map-package" aria-label="资源包内贴图" hidden>
+          <label for="map-package-search"><i data-i="cube"></i>包内贴图</label>
+          <input id="map-package-search" type="search" aria-label="搜索包内贴图名称或路径"
+            placeholder="搜索贴图名称或路径" autocomplete="off" spellcheck="false" />
+          <div id="map-package-list"></div>
+          <div class="map-package-pages">
+            <span id="map-package-page" role="status"></span>
+            <button id="map-package-prev" type="button" aria-label="上一页" title="上一页"><i data-i="chevron"></i></button>
+            <button id="map-package-next" type="button" aria-label="下一页" title="下一页"><i data-i="chevron"></i></button>
+          </div>
+        </section>
         <section id="map-directory" aria-label="模型目录">
           <div id="map-dir-bar">
             <button id="map-dir-up" aria-label="返回上一级目录" title="返回上一级目录"><i data-i="chevron"></i></button>
@@ -214,20 +368,6 @@
       </dialog>
       <span id="scene-tip" role="tooltip" hidden></span>
 
-      <div id="bottom-dock" class="dock">
-        <button id="settings-toggle" aria-label="预览设置" aria-expanded="false" title="预览设置">
-          <i data-i="gear"></i>
-        </button>
-        <button
-          id="scene-toggle"
-          aria-label="打开场景查看器"
-          title="打开场景查看器"
-          aria-pressed="false"
-          disabled
-        >
-          <span class="switch-knob"><i data-i="inspect"></i></span>
-        </button>
-      </div>
       <section id="settings" hidden aria-label="预览设置">
         <div id="settings-list">
           <button id="menu-fullscreen"><i data-i="expand"></i><span>切换至全屏模式</span></button>
@@ -247,58 +387,37 @@
         </div>
       </section>
       <dialog id="help-center" aria-labelledby="help-title">
-        <div class="help-heading"><h2 id="help-title">帮助中心</h2><button id="help-close" class="round" aria-label="关闭帮助中心" autofocus><i data-i="close"></i></button></div>
+        <div class="help-heading"><h2 id="help-title">帮助中心</h2><button id="help-close" aria-label="关闭帮助中心" autofocus><i data-i="close"></i></button></div>
         <dl class="help-guide">
+          <dt>打开素材</dt><dd>用顶部的文件或文件夹按钮打开本机素材，也可以直接拖到视口。导入多个素材后，点击视口上方的名称切换。</dd>
           <dt>盘旋导航</dt><dd>左键拖动旋转，右键、中键或 Shift＋左键拖动平移，滚轮或 Ctrl＋左键拖动缩放。双击模型设定旋转中心，双击空白处重置视角。</dd>
           <dt>第一人称导航</dt><dd>拖动环顾，按 W/A/S/D 或方向键移动，Shift 加速，滚轮调节移动速度。按 F 聚焦，空格重置视角。</dd>
           <dt>聚焦与复位</dt><dd>点选模型上的形状，按 F 聚焦。按空格恢复初始构图。</dd>
-          <dt>Unity 资源包</dt><dd>打开 .unitypackage 可按目录浏览资源，或输入名称、扩展名和路径搜索整个包。</dd>
+          <dt>Unity 资源包</dt><dd>从桌面打开应用，点「飞牛文件」选择 .unitypackage。点「模型」查看包内所有可预览模型，打开后到「检查器 → 材质」选择包内贴图。点「返回资源包」回到原目录，或用「贴图」单独查看图片。</dd>
           <dt>三维模型</dt><dd>FBX、OBJ、GLB、glTF、3DM、3DS、3MF、AMF、STL、STEP（含 STP）。</dd>
           <dt>图像</dt><dd>PNG、JPEG、BMP、WebP、AVIF、GIF、TGA、DDS、PSD、HDR、EXR。</dd>
-          <dt>音频</dt><dd>WAV、OGG、MP3、FLAC、MIDI（含 MID）。</dd>
-          <dt>场景查看器</dt><dd>底部开关可打开通道栏。悬停通道可在左半边对比，点击可应用到整个视图。点击 ⓘ 查看场景信息。</dd>
+          <dt>音频</dt><dd>支持 WAV、OGG、MP3、FLAC、MIDI（含 MID）。点击或拖动波形定位，空格播放或暂停，方向键微调进度。右侧可查看音频参数。</dd>
+          <dt>场景查看器</dt><dd>点击顶部「通道」展开左栏。悬停通道可在左半边对比，点击可应用到整个视图。点击左下角的「场景信息」查看统计和尺寸。</dd>
+          <dt>选择与层级</dt><dd>点击视口左上角的箭头开启选择，左侧显示场景层级。点子物体先选父级，再点同一子物体选中它。橙色表示选中物体自身的网格，蓝色表示所有下级网格。可直接点层级名称选中，双击聚焦。再次点箭头恢复场景通道。</dd>
+          <dt>模型变换</dt><dd>选中物体后，点移动、旋转或缩放工具并拖动轴。按住 Ctrl 移动每步 1 厘米、旋转每步 5°，松开恢复连续拖动。再点当前工具隐藏变换轴。右侧「检查器 → 变换」可精确输入数值或选中整模。</dd>
+          <dt>撤销与重做</dt><dd>Ctrl+Z 撤销上一步变换，Ctrl+Y 恢复已撤销的变换。每次拖动或提交数值记一步。输入框内的快捷键只编辑文字，按回车提交后即可撤销变换。</dd>
         </dl>
-        <details id="preview-tools"><summary>预览工具</summary>
-        <div id="model-settings" hidden>
-          <div class="setting-line">
-            <span>灯光预设</span>
-            <div class="segmented" role="group" aria-label="灯光预设">
-              <button data-env="studio" aria-pressed="true">影棚</button
-              ><button data-env="warm">暖光</button><button data-env="cool">冷光</button>
+        <details id="preview-tools">
+          <summary>预览工具</summary>
+          <div id="model-settings" hidden>
+            <div class="setting-line">
+              <span>灯光预设</span>
+              <div class="segmented" role="group" aria-label="灯光预设">
+                <button data-env="studio" aria-pressed="true">影棚</button
+                ><button data-env="warm">暖光</button><button data-env="cool">冷光</button>
+              </div>
+            </div>
+            <div class="settings-buttons">
+              <button id="open-lighting" type="button">渲染设置</button>
+              <button id="animation" hidden>播放动画</button>
             </div>
           </div>
-          <div class="settings-buttons">
-            <button id="open-lighting" type="button">渲染设置</button>
-            <button id="turn" aria-pressed="false">自动旋转</button
-            ><button id="animation" hidden>播放动画</button>
-          </div>
-        </div>
-        <div id="image-settings" class="settings-buttons" hidden>
-          <button id="zoom-out" aria-label="缩小"><i data-i="minus"></i></button
-          ><output id="zoom-label">100%</output
-          ><button id="zoom-in" aria-label="放大"><i data-i="plus"></i></button
-          ><button id="actual-size">1:1</button><button id="image-fit">适应窗口</button>
-        </div>
-        <div id="shape-section" class="setting-line" hidden>
-          <span>载体</span>
-          <div class="segmented">
-            <button data-shape="sphere">球体</button><button data-shape="cube">立方体</button
-            ><button data-shape="plane">平面</button>
-          </div>
-        </div>
-        <div id="layers-section" hidden>
-          <label for="material-channel">材质通道</label
-          ><select id="material-channel"></select>
-        </div>
-        <div id="asset-choice" hidden>
-          <label for="asset-select">当前预览</label
-          ><select id="asset-select"></select>
-        </div>
-        <div class="settings-buttons open-actions">
-          <button id="open"><i data-i="file"></i>打开文件</button
-          ><button id="open-folder"><i data-i="folder"></i>打开文件夹</button>
-        </div>
-        <button id="grant-textures" hidden>选择并授权贴图目录</button>
+          <button id="grant-textures" hidden>选择并授权贴图目录</button>
         </details>
         <p id="notes" hidden></p>
         <footer id="app-version">QV素材预览</footer>
@@ -320,7 +439,6 @@
           </div>
         </div>
       </div>
-      <span id="status" class="sr-only" role="status" aria-live="polite">正在读取</span>
       <input id="files" type="file" multiple hidden /><input
         id="folder"
         type="file"

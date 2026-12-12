@@ -517,14 +517,30 @@ function smoothFbx(positions, indices, polygons, faceFlags, edgeFlags, edgeRefs,
   return out;
 }
 
+// Assimp 转出的 GLB 保留 FBX 的坐标数值，但不保留每单位对应的厘米数。
+function fbxUnit(tree) {
+  const settings = child(tree.root, 'GlobalSettings');
+  if (!settings) return;
+  const properties = child(settings, 'Properties70') ?? child(settings, 'Properties60');
+  for (const item of properties?.children ?? []) {
+    const fields = tree.fields(item);
+    if (fields[0] !== 'UnitScaleFactor') continue;
+    const factor = Number(fields.at(-1));
+    if (Number.isFinite(factor) && factor > 0) return factor;
+  }
+}
+
 // 保留动画、蒙皮、材质绑定、UV、原始面角法线及输入文件。
 // 只修复 Assimp 无法导入的法线布局。
-export async function fbxNormals(bytes, warnings, onShapes) {
+export async function fbxNormals(bytes, warnings, onShapes, onUnit) {
   const tree =
     textDecoder.decode(bytes.subarray(0, 18)) === 'Kaydara FBX Binary'
       ? binaryFbx(bytes)
       : asciiFbx(bytes);
   const objects = child(tree.root, 'Objects');
+  if (onUnit) {
+    try { onUnit(fbxUnit(tree)); } catch { /* 单位字段损坏时仍要读取模型。 */ }
+  }
   // 复用这次解析的节点表，普通模型不保留整棵 FBX 树。
   if (onShapes && objects?.children.some(n => n.name === 'Geometry' && tree.fields(n)[2] === 'Shape')) {
     onShapes(tree);

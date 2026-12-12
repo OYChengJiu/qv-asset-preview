@@ -2,6 +2,7 @@ import './style.css';
 import { version } from '../package.json';
 import { icon } from './shared/icons.js';
 import { createViewSettings } from './app/view-settings.js';
+import { createWorkspace } from './app/workspace.js';
 import { catalogFiles } from './app/asset-catalog.js';
 import { createModelPreview } from './features/model/model-preview.js';
 import { createSceneControls } from './features/model/scene-controls.js';
@@ -11,10 +12,12 @@ import { createImagePreview } from './features/image/image-preview.js';
 import { createAudioPreview } from './features/audio/audio-preview.js';
 import { createPackagePreview } from './features/unity-package/package-preview.js';
 import { createFnOSLaunch } from './platform/fnos/launch.js';
-import { fnOSWarning } from './platform/fnos/fnos.js';
+import { fnOSWarning, isFnOS } from './platform/fnos/fnos.js';
 
 const $ = (id) => document.getElementById(id);
+document.querySelector('.brand').hidden = isFnOS();
 $('app-version').textContent = `QV素材预览 · ${version}`;
+$('version-number').textContent = version;
 const all = (selector) => [...document.querySelectorAll(selector)];
 all('[data-i]').forEach((el) => el.replaceWith(icon(el.dataset.i)));
 const controls = createSceneControls();
@@ -39,7 +42,7 @@ let assets = [],
 let epoch = 0, queue = Promise.resolve();
 const { getViewer, load: loadViewer } = createModelPreview($('viewport'));
 const image = createImagePreview();
-const audio = createAudioPreview($('preview-audio'), $('audio-name'), $('audio-detail'));
+const audio = createAudioPreview();
 
 // 同步切换按钮的按下状态。
 function pressed(selector, value, field) {
@@ -53,11 +56,28 @@ function titleText(asset) {
 function redraw() {
   const picker = $('asset-select');
   picker.replaceChildren(
-    ...assets.map((a, i) => new Option(titleText(a), String(i), false, a === selected)),
+    ...assets.map((a, i) => new Option(a.filename, String(i), false, a === selected)),
   );
-  $('asset-choice').hidden = assets.length <= 1;
+  picker.hidden = assets.length <= 1 || Boolean(selected?.parentPackage);
+  $('package-back').hidden = !selected?.parentPackage;
+  $('package-back').title = selected?.parentPackage?.filename || '';
+  $('asset-name').hidden = !picker.hidden;
+  $('asset-name').textContent = selected?.filename || '素材预览';
+  $('asset-name').title = picker.title = selected?.packagePath || selected?.filename || '';
+  $('sample-badge').hidden = !selected?.sample;
+  const glyphs = { model: 'cube', texture: 'texture', material: 'matcap', audio: 'wave', package: 'folder' };
+  $('asset-icon').replaceChildren(icon(glyphs[selected?.kind] || 'layers'));
 }
 $('asset-select').onchange = () => select(assets[Number($('asset-select').value)]);
+$('package-back').onclick = () => { if (selected?.parentPackage) select(selected.parentPackage); };
+function audioTracks() { return assets.filter(asset => asset.kind === 'audio'); }
+function stepAudio(delta) {
+  const tracks = audioTracks();
+  const next = tracks[tracks.indexOf(selected) + delta];
+  if (next) select(next);
+}
+$('audio-previous').onclick = () => stepAudio(-1);
+$('audio-next').onclick = () => stepAudio(1);
 // 更新舞台上的提示内容。
 function note(msg = '') {
   $('notes').hidden = !msg;
@@ -86,8 +106,10 @@ function surface(mode) {
   $('panes').hidden = mode !== '3d';
   $('picture').hidden = mode !== 'image';
   $('audio-pane').hidden = mode !== 'audio';
+  $('audio-actions').hidden = mode !== 'audio';
+  $('settings-toggle').hidden = mode === 'audio';
   $('package-pane').hidden = mode !== 'package';
-  $('scene-toggle').hidden = mode === 'package' || mode === 'audio';
+  $('scene-toggle').hidden = mode !== '3d';
   $('image-settings').hidden = mode !== 'image';
   $('model-settings').hidden = mode !== '3d';
   if (mode !== '3d') {
@@ -120,7 +142,7 @@ function channelButtons(maps, preview) {
   const items = Object.entries(maps).filter(([, f]) => f instanceof Blob);
   $('layers-section').hidden = !items.length;
   const list = [
-    ['', '材质球'],
+    ['', '三维材质'],
     ...items.map(([key]) => [key, channelName[key] || key]),
     ...(preview ? [['preview', '预览图']] : []),
   ];
@@ -148,6 +170,12 @@ async function display(a, token) {
     await audio.open(a.file);
     if (token !== epoch) return;
     surface('audio');
+    const tracks = audioTracks(), index = tracks.indexOf(a);
+    $('audio-navigation').hidden = tracks.length < 2;
+    $('audio-previous').disabled = index <= 0;
+    $('audio-next').disabled = index >= tracks.length - 1;
+    $('audio-index').textContent = (index + 1) + ' / ' + tracks.length;
+    if (document.activeElement.closest('.file-actions')) $('audio-play').focus({ preventScroll: true });
   } else if (
     a.kind === 'texture' ||
     (channel && maps[channel]) ||
@@ -157,6 +185,8 @@ async function display(a, token) {
     if (!await image.open(file, () => token === epoch) || token !== epoch) return;
     surface('image');
     image.reset();
+    const picture = $('preview-image');
+    $('asset-stats').textContent = picture.naturalWidth + ' × ' + picture.naturalHeight + ' px';
     if (preview && file === preview)
       note(a.inspection.source === 'embedded' ? '文件内嵌预览图' : '同目录预览图');
   } else if (hasMaps || a.kind === 'model') {
@@ -171,6 +201,10 @@ async function display(a, token) {
     controls.asset(v);
     settings.applyTo(v);
     materialPanel.attachModel(v, a);
+    workspace.attach();
+    // 在两侧面板就位后按实际视口宽度取景。
+    v.resize();
+    v.resetCamera();
     updateAnimationControls();
     // 在白模显示后继续绑定模型贴图。
     async function finishModel() {
@@ -220,7 +254,7 @@ function renderSelected() {
   const token = ++epoch,
     a = selected;
   // 切得再快，也只认最新那次打开。旧的图片、贴图和包目录都别回头改界面。
-  packages.clear();
+  packages.clear(a);
   image.clear();
   audio.clear();
   modelProgress();
@@ -251,7 +285,7 @@ function select(a) {
   fnos.cancel();
   $('nas-actions').hidden = true;
   $('grant-textures').hidden = true;
-  $('stage').removeAttribute('data-waiting-file');
+  $('welcome').hidden = true;
   selected = a;
   channel = '';
   document.title = titleText(a) + ' · QV素材预览';
@@ -273,6 +307,9 @@ function importFiles(collection, preferred = null) {
 const files = $('files'),
   folder = $('folder');
 $('open').onclick = () => files.click();
+$('welcome-open').onclick = () => files.click();
+$('welcome-nas').hidden = !isFnOS();
+$('welcome-nas').onclick = () => $('open-nas').click();
 $('open-folder').onclick = () => folder.click();
 for (const input of [files, folder])
   input.onchange = () => {
@@ -291,15 +328,17 @@ all('[data-env]').forEach(
 all('[data-shape]').forEach(
   (b) =>
     (b.onclick = () => {
+      if (shape === b.dataset.shape) return;
       shape = b.dataset.shape;
       renderSelected();
     }),
 );
 $('animation').onclick = () => toggleAnimation();
 const materialPanel = createMaterialPanel(controls, () => pressed('[data-env]', '', 'env'), toggleAnimation, updateAnimationControls);
+const workspace = createWorkspace(controls, materialPanel);
 $('open-lighting').onclick = () => {
   const help = $('help-center');
-  help.addEventListener('close', materialPanel.openLighting, { once: true });
+  help.addEventListener('close', workspace.openLighting, { once: true });
   help.close();
 };
 const settings = createViewSettings({
@@ -323,7 +362,7 @@ const fnos = createFnOSLaunch({
   },
 });
 const packages = createPackagePreview({
-  surface, feedback, onNasFailure: fnos.showReadFailure,
+  surface, feedback, onOpen: select, onNasFailure: fnos.showReadFailure,
   // 重新打开当前选中的素材。
   onRetry() { if (selected?.kind === 'package') renderSelected(); },
 });
@@ -347,10 +386,32 @@ new ResizeObserver(() => {
   image.resize();
 }).observe($('stage'));
 redraw();
+// 仅在独立预览页没有指定文件时使用项目自带的示例。飞牛文件入口依旧优先。
+async function openSample() {
+  const token = epoch;
+  $('open-sample').disabled = true;
+  try {
+    const response = await fetch('./samples/reflex_66.glb');
+    if (!response.ok) throw new Error();
+    const file = new File([await response.blob()], 'reflex_66.glb');
+    if (epoch !== token) return;
+    assets = [{ kind: 'model', filename: file.name, file, companions: [file], sample: true }];
+    select(assets[0]);
+  } catch {
+    if (epoch === token) {
+      $('welcome').hidden = false;
+      $('status').textContent = '示例无法打开，请选择本机文件';
+    }
+  } finally {
+    $('open-sample').disabled = false;
+  }
+}
+$('open-sample').onclick = openSample;
 if (!fnos.start()) {
   surface('none');
-  $('stage').setAttribute('data-waiting-file', '');
-  const hint = '请从飞牛文件管理打开要预览的文件';
-  feedback(hint);
-  $('status').textContent = hint;
+  if (!isFnOS() && !location.search) void openSample();
+  else {
+    $('welcome').hidden = false;
+    $('status').textContent = '等待打开素材';
+  }
 }

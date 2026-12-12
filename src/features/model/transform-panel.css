@@ -1,0 +1,85 @@
+#transform-history {
+  padding-right: 5px;
+  margin-right: 3px;
+  border-right: 1px solid var(--border);
+}
+#transform-tools {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  background: #26272aec;
+  border: 1px solid #17191c;
+  border-radius: 5px;
+  box-shadow: 0 2px 5px #0003;
+}
+#transform-tools button {
+  width: 29px;
+  height: 29px;
+  color: #d2d6dc;
+}
+#transform-tools button:hover:enabled { background: var(--hover); }
+#transform-tools button[aria-pressed="true"] { color: white; background: var(--selected); }
+#transform-tools [data-transform-mode="select"][aria-pressed="true"] {
+  outline: 1px solid #5c98d7;
+  outline-offset: -1px;
+}
+#transform-tools button[aria-pressed="true"]:enabled:hover { background: #396797; }
+@media (max-width: 779px) {
+  #transform-tools { left: 6px; top: 6px; }
+  #transform-tools button { width: 31px; height: 31px; }
+}
+@media (max-height: 460px) {
+  #transform-tools { flex-direction: row; }
+}
+.transform-object {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.transform-object > svg { width: 20px; height: 20px; color: var(--accent); }
+#transform-object-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#transform-component > summary svg { display: inline-block; vertical-align: middle; margin-right: 5px; }
+#transform-fields {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--inspector-border);
+}
+.transform-row {
+  display: grid;
+  grid-template-columns: minmax(32px, .65fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  column-gap: 6px;
+  font-size: 12px;
+}
+.transform-row label { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.transform-row label:nth-of-type(1) { color: #e89995; }
+.transform-row label:nth-of-type(2) { color: #99ce8d; }
+.transform-row label:nth-of-type(3) { color: #89baf3; }
+.transform-steps {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.transform-steps kbd {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 5px;
+  color: var(--text);
+  background: var(--field);
+  font: inherit;
+}
+@media (pointer: coarse) {
+  .transform-steps { display: none; }
+}

@@ -26,7 +26,10 @@ self.onmessage = async ({ data }) => {
         },
       })
     }
-    const result = await scanUnityPackage(source)
+    const result = await scanUnityPackage(source, data.options)
+    // 提取时只把本次选中的条目传回主线程，避免复制整包索引。
+    if (result.files && data.options?.includeGuids)
+      result.entries = result.entries.filter(entry => result.files.has(entry.guid))
     self.postMessage({ type: 'result', result })
   } catch (error) {
     self.postMessage({ type: 'error', message: error.message || '无法读取 Unity 包。' })

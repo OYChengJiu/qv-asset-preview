@@ -13,9 +13,10 @@ self.onmessage = async ({ data }) => {
     const locate = name => companions.get(name.replaceAll("\\", "/").split("/").pop().toLowerCase());
     let source = new Uint8Array(await data.primary.arrayBuffer());
     const { fbxNormals, objNormals } = await import("./import-normals.mjs");
-    let shapeTree;
+    let shapeTree, centimetersPerUnit;
     try {
-      if (/\.fbx$/i.test(data.primary.name)) source = await fbxNormals(source, warnings, tree => { shapeTree = tree; });
+      if (/\.fbx$/i.test(data.primary.name)) source = await fbxNormals(source, warnings,
+        tree => { shapeTree = tree; }, unit => { centimetersPerUnit = unit; });
       else if (/\.obj$/i.test(data.primary.name)) source = objNormals(source);
     } catch {
       warnings.add("未能完整解析此模型的法线或平滑组，已使用转换器的原始几何。");
@@ -58,7 +59,7 @@ self.onmessage = async ({ data }) => {
         }
       }
     }
-    self.postMessage({ glb: out.buffer, warnings: Array.from(warnings) }, [out.buffer]);
+    self.postMessage({ glb: out.buffer, warnings: Array.from(warnings), centimetersPerUnit }, [out.buffer]);
   } catch (error) {
     self.postMessage({ error: error.message || "转换器无法读取此模型。" });
   }

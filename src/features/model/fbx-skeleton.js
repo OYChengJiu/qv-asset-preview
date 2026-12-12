@@ -27,5 +27,5 @@ export async function readFbxSkeleton(file, signal) {
   const doc = await exporter.parseAsync(root, { animations: root.animations });
   signal.throwIfAborted();
   const joints = doc.nodes.flatMap((node, i) => marked.has(node) ? [i] : []);
-  return { doc, joints };
+  return { doc, joints, centimetersPerUnit: root.userData.unitScaleFactor };
 }

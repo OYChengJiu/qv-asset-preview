@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadFnOSSelection } from '../src/platform/fnos/fnos.js';
 
+test('飞牛音频详情使用原文件修改时间，缺失时不显示下载时间', async t => {
+  globalThis.location = new URL('http://localhost/app/prismstudio/preview.html');
+  t.after(() => { delete globalThis.location; });
+  const modified = 'Mon, 25 Sep 2023 04:05:05 GMT';
+  t.mock.method(globalThis, 'fetch', async () => new Response('audio', { headers: { 'Last-Modified': modified } }))
+    .mock.mockImplementationOnce(async () => new Response('audio'));
+  assert.equal((await loadFnOSSelection('/vol1/a.wav'))[0].lastModified, 0);
+  assert.equal((await loadFnOSSelection('/vol1/b.wav'))[0].lastModified, Date.parse(modified));
+});
+
 test('stalled fnOS reads finish without cutting off a progressing download', async (t) => {
   globalThis.location = new URL('http://localhost/app/prismstudio/preview.html');
   const stall = ms => new Promise(resolve => setTimeout(resolve, ms));
